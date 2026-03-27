@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Quapp HPC Demo{% endblock %}
+{% block content %}
+
+<!-- Panel A: System Architecture -->
+<div class="card">
+  <div class="card-header">System Architecture — Live</div>
+  <div class="card-body"
+       hx-get="/partials/system-status"
+       hx-trigger="load, every 3s"
+       hx-swap="innerHTML">
+    <p style="opacity:0.4;font-size:12px">Loading…</p>
+  </div>
+</div>
+
+<!-- Panel B: Submit + Queue -->
+{% if error %}
+<div class="error-banner">{{ error }}</div>
+{% endif %}
+
+<div class="card">
+  <div class="card-header">Submit Job</div>
+  <div class="card-body">
+    <form method="post" action="/jobs/submit"
+          style="display:grid;grid-template-columns:100px 1fr;gap:8px 14px;align-items:start">
+      <label style="opacity:0.6;padding-top:7px">Handler</label>
+      <input name="handler_path" value="src/test/handler.py">
+      <label style="opacity:0.6;padding-top:7px">Payload</label>
+      <textarea name="payload" rows="4" style="font-family:monospace;font-size:12px">{"qubit_number": 2, "qubit_name": "q", "classical_bit_number": 2, "classical_bit_name": "c"}</textarea>
+      <label style="opacity:0.6;padding-top:7px">Device / Shots</label>
+      <div style="display:flex;gap:8px">
+        <select name="device" style="flex:1">
+          <option value="aer_simulator">aer_simulator</option>
+          <option value="aer_simulator_statevector">aer_simulator_statevector</option>
+          <option value="aer_simulator_stabilizer">aer_simulator_stabilizer</option>
+        </select>
+        <input name="shots" value="1024" style="width:80px">
+        <button type="submit" class="btn" style="white-space:nowrap">▶ Submit</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header" style="display:flex;justify-content:space-between">
+    <span>Job Queue</span>
+    <span style="opacity:0.35;font-size:10px">auto-refresh every 3s</span>
+  </div>
+  <div id="job-table"
+       hx-get="/partials/job-table"
+       hx-trigger="load, every 3s"
+       hx-swap="innerHTML">
+    <p style="padding:16px;opacity:0.4;font-size:12px">Loading…</p>
+  </div>
+</div>
+
+{% endblock %}

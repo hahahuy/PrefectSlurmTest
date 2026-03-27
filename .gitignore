@@ -1,0 +1,17 @@
+jobs/
+.superpowers/
+__pycache__/
+*.pyc
+.prefect/
+*.egg-info/
+dist/
+.env
+.worktrees/
+.gitnexus
+.pytest_cache/
+.venv/
+AGENTS.md
+CLAUDE.md
+.claude/
+docs/handoff/
+docs/superpowers/

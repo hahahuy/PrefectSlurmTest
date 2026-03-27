@@ -1,0 +1,223 @@
+from __future__ import annotations
+
+import base64
+import importlib.util
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import threading
+from concurrent.futures import ProcessPoolExecutor
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .models import JobRecord, JobState, StepState
+
+JOBS_DIR = Path("jobs")
+
+_PROCESS_POOL = ProcessPoolExecutor(max_workers=(os.cpu_count() or 4))
+
+
+def _run_circuit(qpy_b64: str, shots: int, device: str) -> dict:
+    """Execute a quantum circuit in an isolated process.
+
+    Each call gets its own AerSimulator instance in its own OS process,
+    so Aer's internal C++ thread pool is never shared across concurrent jobs.
+    """
+    import base64 as _base64
+    import io as _io
+
+    from qiskit import qpy as _qpy, transpile as _transpile  # type: ignore
+    from qiskit_aer import AerSimulator as _AerSimulator  # type: ignore
+
+    buf = _io.BytesIO(_base64.b64decode(qpy_b64))
+    circuits = _qpy.load(buf)
+    if len(circuits) != 1:
+        raise ValueError(
+            f"Handler processing() must return exactly 1 QuantumCircuit, "
+            f"got {len(circuits)}"
+        )
+    backend = _AerSimulator()
+    tqc = _transpile(circuits[0], backend=backend, optimization_level=1)
+    result = backend.run(tqc, shots=shots).result()
+    return result.to_dict()
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    """Write text to path atomically via a temp file in the same directory."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with open(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        Path(tmp).replace(path)
+    except Exception:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def _log(job_id: int, step: str, message: str) -> None:
+    ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
+    line = f"[{ts}] [{step}] {message}\n"
+    log_path = JOBS_DIR / str(job_id) / "steps.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(log_path, "a", encoding="utf-8") as f:
+        f.write(line)
+
+
+def _load_handler(handler_path: str):
+    """Fresh import of handler module — never cached."""
+    # Ensure project root is importable so handlers can use quapp_utils et al.
+    project_root = str(Path(__file__).parent.parent.parent)
+    if project_root not in sys.path:
+        sys.path.insert(0, project_root)
+    spec = importlib.util.spec_from_file_location("handler", handler_path)
+    if spec is None:
+        raise FileNotFoundError(f"Handler not found: {handler_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def execute_job(record: JobRecord, cancel_flag: threading.Event) -> None:
+    """Run prepare → execute → finalize in the calling thread."""
+    job_dir = JOBS_DIR / str(record.job_id)
+    # Wipe stale artifacts from any previous run with the same ID
+    if job_dir.exists():
+        shutil.rmtree(job_dir)
+    job_dir.mkdir(parents=True, exist_ok=True)
+
+    record.state = JobState.RUNNING
+    record.started_at = datetime.now(timezone.utc)
+
+    # Bug 1: load handler once and reuse — module-level state (_cache) is
+    # preserved only within the same module object across prepare → finalize.
+    handler_module: object = None
+
+    # ── Step 1: prepare ──────────────────────────────────────────
+    if cancel_flag.is_set():
+        record.state = JobState.CANCELLED
+        record.finished_at = datetime.now(timezone.utc)
+        return
+
+    step = record.steps[0]
+    step.state = StepState.RUNNING
+    step.started_at = datetime.now(timezone.utc)
+
+    try:
+        _log(record.job_id, "prepare", f"loading handler: {record.handler_path}")
+        handler_module = _load_handler(record.handler_path)
+
+        _log(record.job_id, "prepare", "calling processing()")
+        qc = handler_module.processing(record.payload)
+
+        _log(record.job_id, "prepare",
+             f"circuit: {qc.num_qubits} qubits, depth {qc.depth()}")
+
+        from qiskit import qpy, qasm3  # type: ignore
+        buf = io.BytesIO()
+        qpy.dump(qc, buf)
+        circuit_b64 = base64.b64encode(buf.getvalue()).decode()
+
+        _write_atomic(
+            job_dir / "circuit.json",
+            json.dumps({
+                "qpy_b64": circuit_b64,
+                "num_qubits": qc.num_qubits,
+                "depth": qc.depth(),
+            }),
+        )
+        _write_atomic(job_dir / "circuit.qasm", qasm3.dumps(qc))
+        _log(record.job_id, "prepare", "circuit.qasm written (OpenQASM 3)")
+        step.state = StepState.COMPLETED
+        step.finished_at = datetime.now(timezone.utc)
+        step.duration_s = (step.finished_at - step.started_at).total_seconds()
+        _log(record.job_id, "prepare", f"done in {step.duration_s:.3f}s")
+
+    except Exception as exc:
+        step.state = StepState.FAILED
+        step.finished_at = datetime.now(timezone.utc)
+        step.error = str(exc)
+        _log(record.job_id, "prepare", f"FAILED: {exc}")
+        record.state = JobState.FAILED
+        record.error = str(exc)
+        record.finished_at = datetime.now(timezone.utc)
+        return
+
+    # ── Step 2: execute ──────────────────────────────────────────
+    if cancel_flag.is_set():
+        record.state = JobState.CANCELLED
+        record.finished_at = datetime.now(timezone.utc)
+        return
+
+    step = record.steps[1]
+    step.state = StepState.RUNNING
+    step.started_at = datetime.now(timezone.utc)
+
+    try:
+        _log(record.job_id, "execute",
+             f"running on {record.device}, {record.shots} shots")
+
+        circuit_data = json.loads((job_dir / "circuit.json").read_text(encoding="utf-8"))
+        _log(record.job_id, "execute", "dispatching to process pool (Aer-safe)")
+        future = _PROCESS_POOL.submit(
+            _run_circuit, circuit_data["qpy_b64"], record.shots, record.device
+        )
+        result_dict = future.result()
+        _write_atomic(job_dir / "result.json", json.dumps(result_dict))
+        step.state = StepState.COMPLETED
+        step.finished_at = datetime.now(timezone.utc)
+        step.duration_s = (step.finished_at - step.started_at).total_seconds()
+        _log(record.job_id, "execute", f"done in {step.duration_s:.3f}s")
+
+    except Exception as exc:
+        step.state = StepState.FAILED
+        step.finished_at = datetime.now(timezone.utc)
+        step.error = str(exc)
+        _log(record.job_id, "execute", f"FAILED: {exc}")
+        record.state = JobState.FAILED
+        record.error = str(exc)
+        record.finished_at = datetime.now(timezone.utc)
+        return
+
+    # ── Step 3: finalize ─────────────────────────────────────────
+    if cancel_flag.is_set():
+        record.state = JobState.CANCELLED
+        record.finished_at = datetime.now(timezone.utc)
+        return
+
+    step = record.steps[2]
+    step.state = StepState.RUNNING
+    step.started_at = datetime.now(timezone.utc)
+
+    try:
+        _log(record.job_id, "finalize", "calling post_processing()")
+        result_data = json.loads(
+            (job_dir / "result.json").read_text(encoding="utf-8")
+        )
+        from qiskit.result import Result  # type: ignore
+        result_obj = Result.from_dict(result_data)
+
+        # Bug 1: reuse the same module object loaded in prepare so that
+        # module-level state (_cache) written by processing() is still intact.
+        output = handler_module.post_processing(result_obj)
+
+        _write_atomic(job_dir / "output.json", json.dumps(output))
+        step.state = StepState.COMPLETED
+        step.finished_at = datetime.now(timezone.utc)
+        step.duration_s = (step.finished_at - step.started_at).total_seconds()
+        _log(record.job_id, "finalize", f"done in {step.duration_s:.3f}s")
+
+        record.state = JobState.COMPLETED
+        record.finished_at = datetime.now(timezone.utc)
+        _log(record.job_id, "finalize", "job COMPLETED")
+
+    except Exception as exc:
+        step.state = StepState.FAILED
+        step.finished_at = datetime.now(timezone.utc)
+        step.error = str(exc)
+        _log(record.job_id, "finalize", f"FAILED: {exc}")
+        record.state = JobState.FAILED
+        record.error = str(exc)
+        record.finished_at = datetime.now(timezone.utc)
