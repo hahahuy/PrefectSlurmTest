@@ -53,6 +53,28 @@ Press `Ctrl+C` to stop everything.
 
 Expected output: Bell state — roughly 50% `s_00`, 50% `s_11`.
 
+**Other test jobs in src/test/..**
+- Handler path: `src/test/handler_suppress.py`
+- Payload:
+{
+    "p_values"    : [0.001, 0.003, 0.005, 0.007, 0.01, 0.015, 0.02],
+    "distances"   : [3, 5],
+    "shots"       : 5000,
+    "noiseless"   : true
+}
+- Device: `aer_simulator` · Shots: `1024`
+
+- Handler path: `src/test/handler_qec.py`
+- Payload:
+{
+    "p_values":    [0.001, 0.005, 0.01, 0.02, 0.05, 0.1],
+    "shots":       2048,
+    "error_types": ["dep"],
+    "noiseless":   true
+}
+- Device: `aer_simulator` · Shots: `1024`
+
+Comment: ignore shots value in this payload, the current Shots on our template was hardcoded, I just test if it did overide the system
 ---
 
 ## Architecture
