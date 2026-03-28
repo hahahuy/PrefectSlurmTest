@@ -24,7 +24,15 @@
     <form method="post" action="/jobs/submit"
           style="display:grid;grid-template-columns:100px 1fr;gap:8px 14px;align-items:start">
       <label style="opacity:0.6;padding-top:7px">Handler</label>
-      <input name="handler_path" value="src/test/handler.py">
+      <div>
+        <input id="handler_path" name="handler_path" value="src/test/handler.py">
+        <div style="margin-top:6px;display:flex;align-items:center;gap:8px">
+          <label style="opacity:0.45;font-size:11px;white-space:nowrap">or upload .py:</label>
+          <input type="file" id="handler_upload" accept=".py"
+                 style="font-size:11px;color:rgba(255,255,255,0.6)">
+          <span id="upload_status" style="font-size:11px;opacity:0.5"></span>
+        </div>
+      </div>
       <label style="opacity:0.6;padding-top:7px">Payload</label>
       <textarea name="payload" rows="4" style="font-family:monospace;font-size:12px">{"qubit_number": 2, "qubit_name": "q", "classical_bit_number": 2, "classical_bit_name": "c"}</textarea>
       <label style="opacity:0.6;padding-top:7px">Device / Shots</label>
@@ -53,5 +61,27 @@
     <p style="padding:16px;opacity:0.4;font-size:12px">Loading…</p>
   </div>
 </div>
+
+<script>
+document.getElementById('handler_upload').addEventListener('change', async function () {
+  const file = this.files[0];
+  if (!file) return;
+  const status = document.getElementById('upload_status');
+  status.textContent = 'Uploading…';
+  const form = new FormData();
+  form.append('file', file);
+  try {
+    const resp = await fetch('/upload-handler', { method: 'POST', body: form });
+    if (!resp.ok) throw new Error(resp.statusText);
+    const data = await resp.json();
+    document.getElementById('handler_path').value = data.path;
+    status.textContent = '✓ ready';
+    status.style.color = '#34d399';
+  } catch (e) {
+    status.textContent = '✗ upload failed';
+    status.style.color = '#f87171';
+  }
+});
+</script>
 
 {% endblock %}

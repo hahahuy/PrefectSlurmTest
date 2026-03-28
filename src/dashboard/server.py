@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from pathlib import Path
 from typing import Optional
 
 import httpx
-from fastapi import FastAPI, Form, Request
+from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from prefect.deployments import run_deployment
@@ -17,6 +18,7 @@ SLURM_URL = os.getenv("SLURM_URL", "http://localhost:8001")
 PREFECT_URL = os.getenv("PREFECT_API_URL", "http://localhost:4200/api")
 JOBS_DIR = Path("jobs")
 TEMPLATES_DIR = Path(__file__).parent / "templates"
+UPLOAD_DIR = Path("/tmp/quapp_handlers")
 
 app = FastAPI(title="Quapp HPC Dashboard")
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
@@ -27,6 +29,17 @@ templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
+
+
+# ── Handler upload ───────────────────────────────────────────────
+
+@app.post("/upload-handler")
+async def upload_handler(file: UploadFile = File(...)):
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    dest = UPLOAD_DIR / file.filename
+    with dest.open("wb") as f:
+        shutil.copyfileobj(file.file, f)
+    return {"path": str(dest)}
 
 
 # ── Index ────────────────────────────────────────────────────────

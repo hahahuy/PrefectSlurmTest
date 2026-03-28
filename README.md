@@ -31,7 +31,33 @@ The platform calls them, runs the circuit in between, and returns the output as 
 
 ---
 
-## Quick Start
+## Docker (Recommended)
+
+The fastest way to run the demo — no Python or package installation needed.
+
+**Prerequisites:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) (includes docker compose)
+
+```bash
+docker compose up
+```
+
+| Service | URL |
+|---|---|
+| Dashboard | http://localhost:8002 |
+| Prefect UI | http://localhost:4200 |
+| Mock Slurm API | http://localhost:8001 |
+
+Press `Ctrl+C` to stop, then `docker compose down` to clean up.
+
+**First run** builds the image (~2-4 min due to Qiskit). Subsequent runs start in seconds.
+
+**Using your own handler:** In the dashboard, use the "or upload .py:" button in the Submit Job panel to upload a handler file from your computer. The path field is filled automatically.
+
+> Note: uploaded handlers are ephemeral — they are lost when the container stops.
+
+---
+
+## Quick Start (Python)
 
 ```bash
 pip install -r requirements.txt

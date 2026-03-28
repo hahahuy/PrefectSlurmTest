@@ -1,0 +1,15 @@
+jobs/
+__pycache__/
+**/*.pyc
+**/__pycache__/
+.git/
+.gitignore
+.prefect/
+.venv/
+docs/
+tests/
+*.egg-info/
+dist/
+.env
+.gitnexus/
+.claude/

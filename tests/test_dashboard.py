@@ -126,5 +126,51 @@ class TestDashboardServer(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
 
 
+class TestUploadHandler(unittest.TestCase):
+
+    def setUp(self):
+        from fastapi.testclient import TestClient
+        from src.dashboard.server import app
+        self.client = TestClient(app)
+
+    def test_upload_returns_path(self):
+        import io
+        content = b"def processing(x): return x\ndef post_processing(r): return {}"
+        resp = self.client.post(
+            "/upload-handler",
+            files={"file": ("my_handler.py", io.BytesIO(content), "text/plain")},
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertIn("path", data)
+        self.assertTrue(data["path"].endswith("my_handler.py"))
+
+    def test_upload_file_is_readable_on_disk(self):
+        import io
+        content = b"# test handler content"
+        resp = self.client.post(
+            "/upload-handler",
+            files={"file": ("test_circuit.py", io.BytesIO(content), "text/plain")},
+        )
+        self.assertEqual(resp.status_code, 200)
+        saved_path = Path(resp.json()["path"])
+        self.assertTrue(saved_path.is_file())
+        self.assertEqual(saved_path.read_bytes(), content)
+
+    def test_upload_overwrites_same_filename(self):
+        import io
+        self.client.post(
+            "/upload-handler",
+            files={"file": ("overwrite.py", io.BytesIO(b"v1"), "text/plain")},
+        )
+        resp = self.client.post(
+            "/upload-handler",
+            files={"file": ("overwrite.py", io.BytesIO(b"v2"), "text/plain")},
+        )
+        self.assertEqual(resp.status_code, 200)
+        saved = Path(resp.json()["path"]).read_bytes()
+        self.assertEqual(saved, b"v2")
+
+
 if __name__ == "__main__":
     unittest.main()
