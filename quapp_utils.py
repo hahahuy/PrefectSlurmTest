@@ -6,6 +6,39 @@ Import from any handler:
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass
+class HandlerContext:
+    """Typed argument passed to circuit_preparation_fn(ctx: HandlerContext)."""
+    input:          Any
+    shots:          int
+    device_name:    str
+    provider_tag:   str
+    job_id:         str
+    callback_url:   str | None
+
+
+@dataclass
+class QuappResult:
+    """Typed wrapper around a completed job result passed to post_processing_fn."""
+    raw:                  Any          # original vendor result object (backward-compat)
+    histogram:            dict
+    execution_time:       int          # ms
+    shots:                int
+    provider_job_id:      str
+    job_status:           str
+    # reproducibility fields (None when not available)
+    calibration_snapshot: dict | None
+    transpiler_version:   str  | None
+    qubit_layout:         list | None
+    circuit_depth_before: int  | None
+    circuit_depth_after:  int  | None
+    swap_count:           int  | None
+
+
 # ---------------------------------------------------------------------------
 # counts_safe
 # ---------------------------------------------------------------------------

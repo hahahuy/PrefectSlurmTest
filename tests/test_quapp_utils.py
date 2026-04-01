@@ -66,5 +66,67 @@ class TestExtractAnalysis(unittest.TestCase):
         self.assertEqual(r["job_status"], "ERROR")
 
 
+import dataclasses
+from quapp_utils import HandlerContext, QuappResult
+
+
+class TestHandlerContext(unittest.TestCase):
+    def test_fields_accessible(self):
+        ctx = HandlerContext(
+            input={"n": 2},
+            shots=1024,
+            device_name="aer_simulator",
+            provider_tag="LOCAL",
+            job_id="job-001",
+            callback_url=None,
+        )
+        self.assertEqual(ctx.input, {"n": 2})
+        self.assertEqual(ctx.shots, 1024)
+        self.assertEqual(ctx.device_name, "aer_simulator")
+        self.assertEqual(ctx.provider_tag, "LOCAL")
+        self.assertEqual(ctx.job_id, "job-001")
+        self.assertIsNone(ctx.callback_url)
+
+    def test_is_dataclass(self):
+        self.assertTrue(dataclasses.is_dataclass(HandlerContext))
+
+
+class TestQuappResult(unittest.TestCase):
+    def _make(self, **overrides):
+        defaults = dict(
+            raw=object(),
+            histogram={"00": 512, "11": 512},
+            execution_time=500,
+            shots=1024,
+            provider_job_id="local",
+            job_status="DONE",
+            calibration_snapshot=None,
+            transpiler_version=None,
+            qubit_layout=None,
+            circuit_depth_before=None,
+            circuit_depth_after=None,
+            swap_count=None,
+        )
+        defaults.update(overrides)
+        return QuappResult(**defaults)
+
+    def test_raw_accessible(self):
+        sentinel = object()
+        r = self._make(raw=sentinel)
+        self.assertIs(r.raw, sentinel)
+
+    def test_new_fields_default_none(self):
+        r = self._make()
+        self.assertIsNone(r.calibration_snapshot)
+        self.assertIsNone(r.transpiler_version)
+        self.assertIsNone(r.qubit_layout)
+        self.assertIsNone(r.circuit_depth_before)
+        self.assertIsNone(r.circuit_depth_after)
+        self.assertIsNone(r.swap_count)
+
+    def test_is_dataclass(self):
+        self.assertTrue(dataclasses.is_dataclass(QuappResult))
+
+
 if __name__ == "__main__":
     unittest.main()
