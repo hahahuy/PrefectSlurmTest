@@ -281,3 +281,94 @@ def _register_aer_defaults():
 
 
 _register_aer_defaults()
+
+
+# =============================================================================
+# PollStrategy interface (spec §4.2)
+# =============================================================================
+import time as _time
+from typing import Callable
+
+
+class PollStrategy(ABC):
+    """Abstract polling strategy for async backend providers."""
+
+    @abstractmethod
+    def poll(
+        self,
+        handle,
+        fetch_status: Callable,
+        on_heartbeat: Callable[[], None],
+    ) -> str:
+        """
+        Poll until the job reaches a terminal state ('DONE' or 'FAILED').
+        Raises ExecutionError if max_duration is exceeded.
+        """
+        ...
+
+
+class FixedIntervalPoller(PollStrategy):
+    """Backward-compatible fixed-interval polling loop."""
+    _TERMINAL = frozenset({"DONE", "COMPLETED", "FAILED", "ERROR", "CANCELLED"})
+
+    def __init__(self, interval: float = 5.0, max_duration: float = 3600.0):
+        self.interval     = interval
+        self.max_duration = max_duration
+
+    def poll(self, handle, fetch_status: Callable, on_heartbeat: Callable[[], None]) -> str:
+        deadline = _time.monotonic() + self.max_duration
+        while True:
+            status = fetch_status(handle)
+            if status in self._TERMINAL:
+                return status
+            if _time.monotonic() >= deadline:
+                raise ExecutionError(
+                    stage="execution",
+                    message=f"Job timed out after {self.max_duration}s during polling.",
+                    recovery_hint="Retry or increase max_poll_duration.",
+                )
+            on_heartbeat()
+            _time.sleep(self.interval)
+
+
+class ExponentialBackoffPoller(PollStrategy):
+    """
+    Adaptive polling with exponential backoff and configurable cap.
+    Scaffolded for IBM Cloud and RIKEN async providers (future use).
+    """
+    _TERMINAL = frozenset({"DONE", "COMPLETED", "FAILED", "ERROR", "CANCELLED"})
+
+    def __init__(
+        self,
+        initial_interval: float = 5.0,
+        max_interval:     float = 60.0,
+        max_duration:     float = 3600.0,
+        backoff_factor:   float = 1.5,
+        heartbeat_every:  float = 30.0,
+    ):
+        self.initial_interval = initial_interval
+        self.max_interval     = max_interval
+        self.max_duration     = max_duration
+        self.backoff_factor   = backoff_factor
+        self.heartbeat_every  = heartbeat_every
+
+    def poll(self, handle, fetch_status: Callable, on_heartbeat: Callable[[], None]) -> str:
+        deadline       = _time.monotonic() + self.max_duration
+        interval       = self.initial_interval
+        last_heartbeat = _time.monotonic()
+        while True:
+            status = fetch_status(handle)
+            if status in self._TERMINAL:
+                return status
+            now = _time.monotonic()
+            if now >= deadline:
+                raise ExecutionError(
+                    stage="execution",
+                    message=f"Job timed out after {self.max_duration}s during polling.",
+                    recovery_hint="Retry or increase max_poll_duration.",
+                )
+            if now - last_heartbeat >= self.heartbeat_every:
+                on_heartbeat()
+                last_heartbeat = now
+            _time.sleep(min(interval, max(0.0, deadline - now)))
+            interval = min(interval * self.backoff_factor, self.max_interval)

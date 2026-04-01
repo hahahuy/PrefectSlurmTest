@@ -281,5 +281,41 @@ class TestBackendRegistry(unittest.TestCase):
         self.assertIsNotNone(adapter.create_backend())
 
 
+from quapp_utils import PollStrategy, FixedIntervalPoller
+
+
+class TestPollStrategy(unittest.TestCase):
+    def test_fixed_interval_poller_is_poll_strategy(self):
+        self.assertTrue(issubclass(FixedIntervalPoller, PollStrategy))
+
+    def test_fixed_interval_poller_poll_returns_immediately_on_done(self):
+        call_count = {"n": 0}
+
+        def fetch_status(handle):
+            call_count["n"] += 1
+            return "DONE"
+
+        poller = FixedIntervalPoller(interval=0.01, max_duration=5.0)
+        result = poller.poll("handle", fetch_status, on_heartbeat=lambda: None)
+        self.assertEqual(result, "DONE")
+        self.assertEqual(call_count["n"], 1)
+
+    def test_fixed_interval_poller_poll_retries_until_done(self):
+        statuses = iter(["RUNNING", "RUNNING", "DONE"])
+
+        def fetch_status(handle):
+            return next(statuses)
+
+        poller = FixedIntervalPoller(interval=0.001, max_duration=5.0)
+        result = poller.poll("handle", fetch_status, on_heartbeat=lambda: None)
+        self.assertEqual(result, "DONE")
+
+    def test_fixed_interval_poller_raises_execution_error_on_timeout(self):
+        from quapp_utils import ExecutionError
+        poller = FixedIntervalPoller(interval=0.001, max_duration=0.005)
+        with self.assertRaises(ExecutionError):
+            poller.poll("handle", lambda h: "RUNNING", on_heartbeat=lambda: None)
+
+
 if __name__ == "__main__":
     unittest.main()
