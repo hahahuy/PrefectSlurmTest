@@ -79,9 +79,9 @@ class TestSlurmServer(unittest.TestCase):
         job_id = self.client.post("/jobs", json=VALID_PAYLOAD).json()["job_id"]
         resp = self.client.get(f"/jobs/{job_id}")
         steps = resp.json()["steps"]
-        self.assertEqual(len(steps), 3)
+        self.assertEqual(len(steps), 4)
         names = [s["name"] for s in steps]
-        self.assertEqual(names, ["prepare", "execute", "finalize"])
+        self.assertEqual(names, ["prepare", "execute", "analyse", "finalize"])
 
 
 if __name__ == "__main__":

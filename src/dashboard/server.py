@@ -362,9 +362,11 @@ def _build_pipeline_svg(job: dict) -> str:
 
     p_s = steps.get("prepare", {})
     e_s = steps.get("execute", {})
+    a_s = steps.get("analyse", {})
     f_s = steps.get("finalize", {})
     p_state = p_s.get("state", "PENDING")
     e_state = e_s.get("state", "PENDING")
+    a_state = a_s.get("state", "PENDING")
     f_state = f_s.get("state", "PENDING")
 
     setup_state = _task_state("setup_job")
@@ -374,9 +376,10 @@ def _build_pipeline_svg(job: dict) -> str:
 
     p_dur  = f'✓ {p_s["duration_s"]:.2f}s' if p_s.get("duration_s") else ("⚙" if p_state=="RUNNING" else "⏳")
     e_dur  = f'✓ {e_s["duration_s"]:.2f}s' if e_s.get("duration_s") else ("⚙" if e_state=="RUNNING" else "⏳")
+    a_dur  = f'✓ {a_s["duration_s"]:.2f}s' if a_s.get("duration_s") else ("⚙" if a_state=="RUNNING" else "⏳")
     f_dur  = f'✓ {f_s["duration_s"]:.2f}s' if f_s.get("duration_s") else ("⚙" if f_state=="RUNNING" else "⏳")
 
-    svg = f'''<svg viewBox="0 0 860 190" style="width:100%" xmlns="http://www.w3.org/2000/svg">
+    svg = f'''<svg viewBox="0 0 960 190" style="width:100%" xmlns="http://www.w3.org/2000/svg">
 <defs>
   <marker id="ah-green" markerWidth="7" markerHeight="5" refX="6" refY="2.5" orient="auto"><polygon points="0 0,7 2.5,0 5" fill="#34d399"/></marker>
   <marker id="ah-blue"  markerWidth="7" markerHeight="5" refX="6" refY="2.5" orient="auto"><polygon points="0 0,7 2.5,0 5" fill="#60a5fa"/></marker>
@@ -386,49 +389,51 @@ def _build_pipeline_svg(job: dict) -> str:
   <filter id="s-glow"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
 </defs>
 <!-- Slurm box -->
-<rect x="260" y="34" width="308" height="82" rx="7" fill="rgba(0,0,0,0.18)"
+<rect x="208" y="34" width="390" height="82" rx="7" fill="rgba(0,0,0,0.18)"
       stroke="rgba(96,165,250,0.25)" stroke-width="1" stroke-dasharray="4 3"/>
-<text x="414" y="28" text-anchor="middle" fill="rgba(96,165,250,0.4)"
+<text x="403" y="28" text-anchor="middle" fill="rgba(96,165,250,0.4)"
       font-size="8.5" font-family="monospace">── Mock Slurm Job #{job["job_id"]} ──</text>
-{_node(8,   50, 78, 42, "setup_job",     setup_state[:8] if setup_state=="COMPLETED" else "⏳", setup_state)}
-{_node(116, 50, 78, 42, "submit_job",    f'#{job["job_id"]}' if submit_state=="COMPLETED" else "⏳", submit_state)}
-{_node(270, 50, 68, 42, "prepare",       p_dur, p_state)}
-{_node(354, 44, 78, 54, "execute",       e_dur, e_state)}
-{_node(450, 50, 68, 42, "finalize",      f_dur, f_state)}
-{_node(590, 50, 80, 42, "poll_status",   "⏳" if poll_state!="COMPLETED" else "✓", poll_state)}
-{_node(700, 50, 90, 42, "collect_result","⏳" if collect_state!="COMPLETED" else "✓", collect_state)}
+{_node(8,   50, 78, 42, "setup_job",      setup_state[:8] if setup_state=="COMPLETED" else "⏳", setup_state)}
+{_node(116, 50, 78, 42, "submit_job",     f'#{job["job_id"]}' if submit_state=="COMPLETED" else "⏳", submit_state)}
+{_node(216, 50, 66, 42, "prepare",        p_dur, p_state)}
+{_node(291, 44, 74, 54, "execute",        e_dur, e_state)}
+{_node(374, 50, 66, 42, "analyse",        a_dur, a_state)}
+{_node(449, 50, 66, 42, "finalize",       f_dur, f_state)}
+{_node(616, 50, 80, 42, "poll_status",    "⏳" if poll_state!="COMPLETED" else "✓", poll_state)}
+{_node(710, 50, 90, 42, "collect_result", "⏳" if collect_state!="COMPLETED" else "✓", collect_state)}
 <!-- Arrows -->
-{_arrow(86,  71, 112, 71, setup_state)}
-{_arrow(194, 71, 266, 71, submit_state)}
-{_arrow(338, 71, 350, 71, p_state)}
-{_arrow(432, 71, 446, 71, e_state, dashed=(e_state!="COMPLETED"))}
-{_arrow(518, 71, 586, 71, f_state)}
-{_arrow(670, 71, 696, 71, poll_state)}
+{_arrow(86,  71, 113, 71, setup_state)}
+{_arrow(194, 71, 213, 71, submit_state)}
+{_arrow(282, 71, 288, 71, p_state)}
+{_arrow(365, 71, 371, 71, e_state, dashed=(e_state!="COMPLETED"))}
+{_arrow(440, 71, 446, 71, a_state)}
+{_arrow(515, 71, 613, 71, f_state)}
+{_arrow(696, 71, 707, 71, poll_state)}
 <!-- Retry arcs -->
 <path d="M 194,58 Q 198,36 155,33 Q 112,36 116,58" fill="none" stroke="#9ca3af"
       stroke-width="1" stroke-dasharray="3 2" marker-end="url(#ah-gray)"/>
 <text x="155" y="27" text-anchor="middle" fill="rgba(156,163,175,0.5)"
       font-size="7.5" font-family="monospace">retry ×3</text>
-<path d="M 670,58 Q 674,36 630,33 Q 586,36 590,58" fill="none" stroke="#9ca3af"
+<path d="M 696,58 Q 700,36 656,33 Q 612,36 616,58" fill="none" stroke="#9ca3af"
       stroke-width="1" stroke-dasharray="3 2" marker-end="url(#ah-gray)"/>
-<text x="630" y="27" text-anchor="middle" fill="rgba(156,163,175,0.5)"
+<text x="656" y="27" text-anchor="middle" fill="rgba(156,163,175,0.5)"
       font-size="7.5" font-family="monospace">retry ×5</text>
 <!-- Alt state nodes -->
-<rect x="286" y="148" width="80" height="28" rx="4" fill="rgba(156,163,175,0.07)"
+<rect x="248" y="148" width="80" height="28" rx="4" fill="rgba(156,163,175,0.07)"
       stroke="rgba(156,163,175,0.3)" stroke-width="1" stroke-dasharray="3 2"/>
-<text x="326" y="166" text-anchor="middle" fill="#9ca3af" font-size="9" font-family="monospace">CANCELLED</text>
-<rect x="432" y="148" width="80" height="28" rx="4" fill="rgba(248,113,113,0.07)"
+<text x="288" y="166" text-anchor="middle" fill="#9ca3af" font-size="9" font-family="monospace">CANCELLED</text>
+<rect x="396" y="148" width="80" height="28" rx="4" fill="rgba(248,113,113,0.07)"
       stroke="rgba(248,113,113,0.3)" stroke-width="1" stroke-dasharray="3 2"/>
-<text x="472" y="166" text-anchor="middle" fill="#f87171" font-size="9" font-family="monospace">FAILED</text>
-<rect x="590" y="148" width="80" height="28" rx="4" fill="rgba(251,146,60,0.07)"
+<text x="436" y="166" text-anchor="middle" fill="#f87171" font-size="9" font-family="monospace">FAILED</text>
+<rect x="626" y="148" width="80" height="28" rx="4" fill="rgba(251,146,60,0.07)"
       stroke="rgba(251,146,60,0.3)" stroke-width="1" stroke-dasharray="3 2"/>
-<text x="630" y="166" text-anchor="middle" fill="#fb923c" font-size="9" font-family="monospace">TIMEOUT</text>
+<text x="666" y="166" text-anchor="middle" fill="#fb923c" font-size="9" font-family="monospace">TIMEOUT</text>
 <!-- Alt path arrows -->
-<line x1="375" y1="97" x2="328" y2="146" stroke="#9ca3af" stroke-width="1"
+<line x1="328" y1="97" x2="290" y2="146" stroke="#9ca3af" stroke-width="1"
       stroke-dasharray="3 2" marker-end="url(#ah-gray)"/>
-<line x1="408" y1="98" x2="455" y2="146" stroke="#f87171" stroke-width="1"
+<line x1="365" y1="97" x2="419" y2="146" stroke="#f87171" stroke-width="1"
       stroke-dasharray="3 2" marker-end="url(#ah-red)"/>
-<line x1="630" y1="92" x2="630" y2="146" stroke="#fb923c" stroke-width="1"
+<line x1="656" y1="92" x2="656" y2="146" stroke="#fb923c" stroke-width="1"
       stroke-dasharray="3 2" marker-end="url(#ah-gray)"/>
 </svg>'''
     return svg

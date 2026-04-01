@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -67,7 +68,12 @@ def _log(job_id: int, step: str, message: str) -> None:
 
 
 def _load_handler(handler_path: str):
-    """Fresh import of handler module — never cached."""
+    """Fresh import of handler module — never cached.
+
+    Returns (module, prep_fn, post_fn, contract) where contract is
+    "main"   → circuit_preparation_fn() / post_processing_fn(result)
+    "legacy" → processing(payload)      / post_processing(result)
+    """
     # Ensure project root is importable so handlers can use quapp_utils et al.
     project_root = str(Path(__file__).parent.parent.parent)
     if project_root not in sys.path:
@@ -77,11 +83,36 @@ def _load_handler(handler_path: str):
         raise FileNotFoundError(f"Handler not found: {handler_path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module
+
+    if hasattr(module, "circuit_preparation_fn"):
+        prep_fn  = module.circuit_preparation_fn
+        contract = "main"
+    elif hasattr(module, "processing"):
+        prep_fn  = module.processing
+        contract = "legacy"
+    else:
+        raise AttributeError(
+            f"Handler '{handler_path}' must define "
+            "'circuit_preparation_fn' or 'processing'"
+        )
+
+    if hasattr(module, "post_processing_fn"):
+        post_fn = module.post_processing_fn
+    elif hasattr(module, "post_processing"):
+        post_fn = module.post_processing
+    else:
+        raise AttributeError(
+            f"Handler '{handler_path}' must define "
+            "'post_processing_fn' or 'post_processing'"
+        )
+
+    return module, prep_fn, post_fn, contract
 
 
 def execute_job(record: JobRecord, cancel_flag: threading.Event) -> None:
-    """Run prepare → execute → finalize in the calling thread."""
+    """Run prepare → execute → analyse → finalize in the calling thread."""
+    from quapp_utils import set_payload, extract_analysis
+
     job_dir = JOBS_DIR / str(record.job_id)
     # Wipe stale artifacts from any previous run with the same ID
     if job_dir.exists():
@@ -91,9 +122,8 @@ def execute_job(record: JobRecord, cancel_flag: threading.Event) -> None:
     record.state = JobState.RUNNING
     record.started_at = datetime.now(timezone.utc)
 
-    # Bug 1: load handler once and reuse — module-level state (_cache) is
-    # preserved only within the same module object across prepare → finalize.
-    handler_module: object = None
+    # Load handler once; module-level state is preserved across all stages.
+    handler_module = None
 
     # ── Step 1: prepare ──────────────────────────────────────────
     if cancel_flag.is_set():
@@ -107,10 +137,16 @@ def execute_job(record: JobRecord, cancel_flag: threading.Event) -> None:
 
     try:
         _log(record.job_id, "prepare", f"loading handler: {record.handler_path}")
-        handler_module = _load_handler(record.handler_path)
+        handler_module, prep_fn, post_fn, contract = _load_handler(record.handler_path)
+        _log(record.job_id, "prepare", f"contract: {contract}")
 
-        _log(record.job_id, "prepare", "calling processing()")
-        qc = handler_module.processing(record.payload)
+        if contract == "main":
+            set_payload(record.payload)
+            _log(record.job_id, "prepare", "calling circuit_preparation_fn()")
+            qc = prep_fn()
+        else:
+            _log(record.job_id, "prepare", "calling processing()")
+            qc = prep_fn(record.payload)
 
         _log(record.job_id, "prepare",
              f"circuit: {qc.num_qubits} qubits, depth {qc.depth()}")
@@ -154,6 +190,7 @@ def execute_job(record: JobRecord, cancel_flag: threading.Event) -> None:
     step = record.steps[1]
     step.state = StepState.RUNNING
     step.started_at = datetime.now(timezone.utc)
+    exec_elapsed_s = 0.0
 
     try:
         _log(record.job_id, "execute",
@@ -161,10 +198,12 @@ def execute_job(record: JobRecord, cancel_flag: threading.Event) -> None:
 
         circuit_data = json.loads((job_dir / "circuit.json").read_text(encoding="utf-8"))
         _log(record.job_id, "execute", "dispatching to process pool (Aer-safe)")
+        exec_start = time.perf_counter()
         future = _PROCESS_POOL.submit(
             _run_circuit, circuit_data["qpy_b64"], record.shots, record.device
         )
         result_dict = future.result()
+        exec_elapsed_s = time.perf_counter() - exec_start
         _write_atomic(job_dir / "result.json", json.dumps(result_dict))
         step.state = StepState.COMPLETED
         step.finished_at = datetime.now(timezone.utc)
@@ -181,7 +220,7 @@ def execute_job(record: JobRecord, cancel_flag: threading.Event) -> None:
         record.finished_at = datetime.now(timezone.utc)
         return
 
-    # ── Step 3: finalize ─────────────────────────────────────────
+    # ── Step 3: analyse ──────────────────────────────────────────
     if cancel_flag.is_set():
         record.state = JobState.CANCELLED
         record.finished_at = datetime.now(timezone.utc)
@@ -192,16 +231,48 @@ def execute_job(record: JobRecord, cancel_flag: threading.Event) -> None:
     step.started_at = datetime.now(timezone.utc)
 
     try:
-        _log(record.job_id, "finalize", "calling post_processing()")
         result_data = json.loads(
             (job_dir / "result.json").read_text(encoding="utf-8")
         )
         from qiskit.result import Result  # type: ignore
         result_obj = Result.from_dict(result_data)
 
-        # Bug 1: reuse the same module object loaded in prepare so that
-        # module-level state (_cache) written by processing() is still intact.
-        output = handler_module.post_processing(result_obj)
+        analysis = extract_analysis(result_obj, exec_elapsed_s, record.shots)
+        _write_atomic(job_dir / "analysis.json", json.dumps(analysis))
+        _log(record.job_id, "analyse",
+             f"histogram keys: {len(analysis['histogram'])}, "
+             f"execution_time_ms: {analysis['execution_time_ms']}, "
+             f"shots: {analysis['shots']}")
+        step.state = StepState.COMPLETED
+        step.finished_at = datetime.now(timezone.utc)
+        step.duration_s = (step.finished_at - step.started_at).total_seconds()
+        _log(record.job_id, "analyse", f"done in {step.duration_s:.3f}s")
+
+    except Exception as exc:
+        step.state = StepState.FAILED
+        step.finished_at = datetime.now(timezone.utc)
+        step.error = str(exc)
+        _log(record.job_id, "analyse", f"FAILED: {exc}")
+        record.state = JobState.FAILED
+        record.error = str(exc)
+        record.finished_at = datetime.now(timezone.utc)
+        return
+
+    # ── Step 4: finalize ─────────────────────────────────────────
+    if cancel_flag.is_set():
+        record.state = JobState.CANCELLED
+        record.finished_at = datetime.now(timezone.utc)
+        return
+
+    step = record.steps[3]
+    step.state = StepState.RUNNING
+    step.started_at = datetime.now(timezone.utc)
+
+    try:
+        fn_name = "post_processing_fn" if contract == "main" else "post_processing"
+        _log(record.job_id, "finalize", f"calling {fn_name}()")
+
+        output = post_fn(result_obj)
 
         _write_atomic(job_dir / "output.json", json.dumps(output))
         step.state = StepState.COMPLETED

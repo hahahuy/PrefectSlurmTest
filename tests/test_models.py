@@ -44,10 +44,11 @@ class TestModels(unittest.TestCase):
             shots=10,
             submitted_at=datetime.now(timezone.utc),
         )
-        self.assertEqual(len(record.steps), 3)
+        self.assertEqual(len(record.steps), 4)
         self.assertEqual(record.steps[0].name, "prepare")
         self.assertEqual(record.steps[1].name, "execute")
-        self.assertEqual(record.steps[2].name, "finalize")
+        self.assertEqual(record.steps[2].name, "analyse")
+        self.assertEqual(record.steps[3].name, "finalize")
 
     def test_job_submit_response(self):
         resp = JobSubmitResponse(job_id=1042)

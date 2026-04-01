@@ -123,12 +123,12 @@ And you get for free:
 │  "What to do, in what order"│    │  "Where to run it,          │
 │                             │    │   on what hardware"         │
 │  - Task ordering            │    │  - Node allocation          │
-│  - Retries on failure       │    │  - CPU/GPU/memory limits     │
+│  - Retries on failure       │    │  - CPU/GPU/memory limits    │
 │  - State tracking           │    │  - Fair-share queuing       │
 │  - Live dashboard           │    │  - Job accounting           │
 └──────────────┬──────────────┘    └──────────────┬──────────────┘
-               │                                   │
-               └─────────── work together ─────────┘
+               │                                  │
+               └─────────── work together ────────┘
                Prefect knows the plan;
                Slurm provides the machines to execute it
 ```

@@ -53,6 +53,7 @@ class JobRecord(BaseModel):
         default_factory=lambda: [
             StepInfo(name="prepare"),
             StepInfo(name="execute"),
+            StepInfo(name="analyse"),
             StepInfo(name="finalize"),
         ]
     )
