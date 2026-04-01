@@ -239,5 +239,47 @@ class TestErrorTaxonomy(unittest.TestCase):
         self.assertEqual(e.stage, "execution")
 
 
+from quapp_utils import BackendAdapter, BackendRegistry
+
+
+class _FakeAdapter(BackendAdapter):
+    def create_backend(self):
+        return object()
+    def backend_name(self) -> str:
+        return "fake"
+
+
+class TestBackendRegistry(unittest.TestCase):
+    def setUp(self):
+        self._saved = dict(BackendRegistry._registry)
+
+    def tearDown(self):
+        BackendRegistry._registry.clear()
+        BackendRegistry._registry.update(self._saved)
+
+    def test_register_and_get(self):
+        BackendRegistry.register("FAKE", _FakeAdapter)
+        adapter = BackendRegistry.get("FAKE")
+        self.assertIsInstance(adapter, _FakeAdapter)
+
+    def test_get_unknown_tag_raises_value_error(self):
+        with self.assertRaises(ValueError):
+            BackendRegistry.get("NONEXISTENT_TAG_XYZ")
+
+    def test_register_replaces_existing(self):
+        BackendRegistry.register("FAKE", _FakeAdapter)
+
+        class _Another(BackendAdapter):
+            def create_backend(self): return None
+            def backend_name(self): return "another"
+
+        BackendRegistry.register("FAKE", _Another)
+        self.assertIsInstance(BackendRegistry.get("FAKE"), _Another)
+
+    def test_aer_simulator_registered_by_default(self):
+        adapter = BackendRegistry.get("aer_simulator")
+        self.assertIsNotNone(adapter.create_backend())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -96,6 +96,41 @@ class QuotaError(QuappError):
     """Raised when shot budget or API rate limit is exceeded."""
 
 
+# =============================================================================
+# BackendAdapter plugin interface + BackendRegistry (spec §4.2)
+# =============================================================================
+from abc import ABC, abstractmethod
+
+
+class BackendAdapter(ABC):
+    """Abstract base for backend provider adapters."""
+
+    @abstractmethod
+    def create_backend(self):
+        """Instantiate and return the backend object."""
+        ...
+
+    @abstractmethod
+    def backend_name(self) -> str:
+        """Human-readable name for this backend."""
+        ...
+
+
+class BackendRegistry:
+    """Plugin registry mapping provider tag strings → BackendAdapter subclasses."""
+    _registry: dict[str, type[BackendAdapter]] = {}
+
+    @classmethod
+    def register(cls, tag: str, adapter_cls: type[BackendAdapter]) -> None:
+        cls._registry[tag] = adapter_cls
+
+    @classmethod
+    def get(cls, tag: str) -> BackendAdapter:
+        if tag not in cls._registry:
+            raise ValueError(f"No adapter registered for provider tag: {tag!r}")
+        return cls._registry[tag]()
+
+
 # ---------------------------------------------------------------------------
 # Payload context  (mirrors main quapp's request-context pattern)
 # ---------------------------------------------------------------------------
@@ -206,3 +241,43 @@ def extract_analysis(
         "circuit_depth_after":  circuit_depth_after,
         "swap_count":           swap_count,
     }
+
+
+# =============================================================================
+# Default Aer adapter registrations (local simulator backends)
+# =============================================================================
+
+def _register_aer_defaults():
+    """Register built-in Aer backends so quapp_local can use BackendRegistry."""
+    try:
+        from qiskit_aer import AerSimulator
+        from qiskit_aer.backends import QasmSimulator, StatevectorSimulator
+
+        def _make_aer_adapter(name, factory_fn):
+            class _AerAdapter(BackendAdapter):
+                def create_backend(self):
+                    return factory_fn()
+                def backend_name(self) -> str:
+                    return name
+            _AerAdapter.__name__ = f"AerAdapter_{name}"
+            return _AerAdapter
+
+        _aer_backends = {
+            "aer_simulator":                      lambda: AerSimulator(),
+            "aer_simulator_statevector":           lambda: AerSimulator(method='statevector'),
+            "qasm_simulator":                      lambda: QasmSimulator(),
+            "aer_simulator_unitary":               lambda: AerSimulator(method='unitary'),
+            "aer_simulator_density_matrix":        lambda: AerSimulator(method='density_matrix'),
+            "statevector_simulator":               lambda: StatevectorSimulator(),
+            "aer_simulator_stabilizer":            lambda: AerSimulator(method='stabilizer'),
+            "aer_simulator_matrix_product_state":  lambda: AerSimulator(method='matrix_product_state'),
+            "aer_simulator_extended_stabilizer":   lambda: AerSimulator(method='extended_stabilizer'),
+            "aer_simulator_superop":               lambda: AerSimulator(method='superop'),
+        }
+        for tag, factory_fn in _aer_backends.items():
+            BackendRegistry.register(tag, _make_aer_adapter(tag, factory_fn))
+    except ImportError:
+        pass  # Aer not installed; adapters unavailable
+
+
+_register_aer_defaults()
