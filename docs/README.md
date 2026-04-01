@@ -1,7 +1,6 @@
 # docs/ — Documentation Map
 
-This folder contains four documents. They cover different audiences and serve different purposes.
-Read this file first to find the right one.
+Read this file first to find the right document.
 
 ---
 
@@ -9,14 +8,17 @@ Read this file first to find the right one.
 
 | Document | Audience | Purpose | Start here if… |
 |---|---|---|---|
-| **Prefect_Slurm.md** | New dev joining the project | Architecture + onboarding | You just cloned the repo and want to understand what exists and why |
-| **quapp-pipeline.md** | Handler authors | Confirmed Quapp contract, quirks, API surface | You are writing or debugging a `handler.py` |
-| **report.md** | Stakeholders / newcomers | Plain-English explainer, no code | You want to understand the value of this system without reading source |
-| **suggestions.md** | Architects / roadmap discussion | Gaps + v2 design | You want to know what's missing and what to build next |
+| **def-PrefectSlurm.md** | New dev joining the project | Architecture + onboarding | You just cloned the repo and want to understand what exists and why |
+| **quapp-official-pipeline.md** | Handler authors | Confirmed Quapp contract, quirks, API surface | You are writing or debugging a `handler.py` |
+| **old-suggestions.md** | Architects / roadmap discussion | Gaps + v2 design (2026-03-27) | You want to know what was missing and what to build next |
+| **proposal.md** | ms. Thao | Refactoring the official Quapp handler processor pipeline | You are evaluating whether to refactor the official pipeline |
+| **simp-proposal.md** | Mr Tai / Board / Shareholders | Executive brief on system improvements | You need a non-technical summary of the improvement case |
+| **refactor-design.md** | Engineers / architects | Technical design for the Quapp handler processor refactor | You are implementing or reviewing the refactor |
+| **report_market_20260401.md** | Architects / product | Market research + Quantum-Broker architecture redesign | You want competitive landscape and a redesign rationale |
 
 ---
 
-## Prefect_Slurm.md
+## def-PrefectSlurm.md
 
 **The primary technical reference for contributors.**
 
@@ -37,7 +39,7 @@ exponential backoff in polling, `circuit.qasm` artifacts, job TTL cleanup,
 
 ---
 
-## quapp-pipeline.md
+## quapp-official-pipeline.md
 
 **The authoritative handler-author reference.**
 
@@ -49,64 +51,94 @@ Covers the *confirmed, empirically tested* Quapp contract:
 - Error classes: module-level exception vs. `processing()` exception vs. wrong return type
 - Full probe history showing how each behaviour was discovered
 
-**Source of truth if anything in `Prefect_Slurm.md` contradicts it** — this file documents what the live platform actually does, verified across 5 probe runs.
+**Source of truth if anything in `def-PrefectSlurm.md` contradicts it** — this file documents what the live platform actually does, verified across 5 probe runs.
 
 ---
 
-## report.md
+## old-suggestions.md
 
-**The document to hand to someone before they touch any code.**
+**The original roadmap document — gaps and a prioritised plan for v2 (written 2026-03-27).**
 
-Covers:
-- What Slurm is, what Prefect is, why they are complementary (Sections 1–3)
-- What the demo actually builds, how the four components fit together (Section 4)
-- What this demo proves and what it explicitly does not prove (Sections 5–9)
-- The dashboard as a UI prototype — what each panel represents in production Quapp (Section 10)
-- Seven key design decisions with their rationale (Section 11)
+Covers eleven improvement areas including provider abstraction, intelligent job routing,
+real Slurm integration, persistent job database, result caching, auth/multi-tenancy,
+async callbacks, circuit optimization, cost tracking, structured logging, and environment templates.
 
-Does **not** contain setup commands, function signatures, or code references.
-Treat it as a design justification document — the answer to "why is this worth building?".
+Also contains five **quick wins** — all five were applied to the codebase on 2026-03-28
+and are now reflected in `def-PrefectSlurm.md`. Superseded for roadmap discussions
+by `proposal.md` and `report_market_20260401.md`.
 
 ---
 
-## suggestions.md
+## proposal.md
 
-**The roadmap document — gaps and a prioritised plan for v2.**
+**Refactoring proposal addressed to ms. Thao (2026-04-01).**
 
-Covers eleven improvement areas:
-1. Provider abstraction layer (plugin interface for IBM, Braket, Azure, IonQ, Aer)
-2. Intelligent job router (queue depth, cost, fidelity, topology)
-3. Real Slurm integration + hybrid classical-quantum workflows
-4. Persistent job database (PostgreSQL replacing disk store)
-5. Result caching (hash-based, avoids re-running identical circuits)
-6. Authentication + multi-tenancy + per-user quotas
-7. Async callbacks / Prefect pause-resume (replaces polling for long QPU queues)
-8. Circuit optimization pipeline (transpiler + noise-aware routing)
-9. Cost tracking + budget enforcement
-10. Structured logging + OpenTelemetry
-11. Full v2 architecture diagram
-12. **Environment templates** — curated, versioned dependency stacks per quantum provider; composable user-defined templates; lock-file-based reproducibility; automated freshness CI
+Argues why the official Quapp handler processing pipeline should be refactored and how to make it
+work better for each user type. Covers current pain points, proposed contract changes, and
+the rationale for the dual-contract approach (`processing` / `circuit_preparation_fn`).
 
-Also contains five **quick wins** (low-effort, high-value changes with no architectural impact)
-— all five were applied to the codebase on 2026-03-28 and are now reflected in `Prefect_Slurm.md`.
+---
+
+## simp-proposal.md
+
+**Executive brief for Mr Tai / Board / Shareholders (2026-04-01).**
+
+Non-technical summary of the system improvement case. No code or implementation detail.
+Intended to be read before `proposal.md` or `report_market_20260401.md`.
+
+---
+
+## refactor-design.md
+
+**Technical design document for the Quapp handler processor refactor (2026-04-01, Draft).**
+
+Source documents: `proposal.md` and the official pipeline report. Covers the architecture
+decisions, dual-contract loading, ANALYSIS stage insertion, and `quapp_utils` extensions.
+Status: draft, pending review.
+
+---
+
+## report_market_20260401.md
+
+**Market research + Quantum-Broker architecture redesign report (2026-04-01).**
+
+High-effort research (50 searches, 5 parallel agents) covering competitive landscape,
+user needs, and a redesign plan for a production-grade Quantum-Broker architecture.
 
 ---
 
 ## How the Documents Relate
 
 ```
-report.md
-  "Why does this exist and what does it prove?"
+simp-proposal.md
+  "Should we invest in improving this?" (board-level)
        ↓
-Prefect_Slurm.md
-  "How does the current code actually work?"
-       ↓ (when writing handlers)        ↓ (when planning what to build next)
-quapp-pipeline.md               suggestions.md
-"What API does the platform      "What's missing and how to fix it?"
- expose to my handler.py?"
+proposal.md / report_market_20260401.md
+  "What exactly should change and why?" (decision-makers + architects)
+       ↓
+refactor-design.md
+  "How do we implement the refactor?" (engineers)
+       ↓
+def-PrefectSlurm.md          quapp-official-pipeline.md
+  "How does the current          "What API does the platform
+   code work?"                    expose to my handler.py?"
+       ↓
+old-suggestions.md
+  "What did we plan for v2 back in March?" (historical reference)
 ```
 
-`nhap.md` is a scratch / notes file — not intended as reference material.
+---
+
+## Internal / Agentic Artifacts
+
+These are not reference material — they are working documents produced during sessions:
+
+| Path | Contents |
+|------|----------|
+| `Handoff.md` | Latest session handoff |
+| `handoff/` | Archived handoff documents |
+| `superpowers/plans/` | Agentic implementation plans |
+| `superpowers/specs/` | Agentic design specs |
 
 ---
 
