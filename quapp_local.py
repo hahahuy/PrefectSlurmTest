@@ -345,14 +345,20 @@ def show_analysis_summary(analysis: dict):
     """Print the ANALYSIS stage metrics as a table."""
     section("ANALYSIS Summary")
     rows = [
-        ("provider_job_id",   analysis.get("provider_job_id", "—")),
-        ("job_status",        analysis.get("job_status", "—")),
-        ("execution_time_ms", analysis.get("execution_time_ms", "—")),
-        ("shots",             analysis.get("shots", "—")),
-        ("histogram_keys",    len(analysis.get("histogram", {}))),
+        ("provider_job_id",      analysis.get("provider_job_id",      "—")),
+        ("job_status",           analysis.get("job_status",           "—")),
+        ("execution_time_ms",    analysis.get("execution_time_ms",    "—")),
+        ("shots",                analysis.get("shots",                "—")),
+        ("histogram_keys",       len(analysis.get("histogram",        {}))),
+        ("transpiler_version",   analysis.get("transpiler_version",   "—")),
+        ("circuit_depth_before", analysis.get("circuit_depth_before", "—")),
+        ("circuit_depth_after",  analysis.get("circuit_depth_after",  "—")),
+        ("swap_count",           analysis.get("swap_count",           "—")),
+        ("qubit_layout",         analysis.get("qubit_layout",         "—")),
+        ("calibration_snapshot", "present" if analysis.get("calibration_snapshot") else "—"),
     ]
     for label, value in rows:
-        print(f"  {label:<20}  {value}")
+        print(f"  {label:<24}  {value}")
 
 
 # =============================================================================
