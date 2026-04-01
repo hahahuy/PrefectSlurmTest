@@ -1,5 +1,8 @@
 # Quapp — Suggestions for a Better Quantum Cloud/HPC Middle-Man Platform
 
+> Report wrote: 2026-03-27
+> Topic: Minor suggestion from the old quapp-local handler processor
+
 Based on the current Prefect+Slurm architecture analysis. These are prioritized improvements for evolving Quapp from a local demo into a production-grade quantum cloud/HPC broker.
 
 ---

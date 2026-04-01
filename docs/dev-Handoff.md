@@ -1,8 +1,8 @@
 # Prefect + Slurm: Concepts, Demo Design, and Real-World Feasibility
 
-**Project:** PrefectSlurmTest
-**Date:** 2026-03-27
-**Audience:** Python developers new to HPC orchestration
+> Project: PrefectSlurmTest
+> Date: 2026-03-27
+> Audience: Python developers new to HPC orchestration
 
 ---
 
