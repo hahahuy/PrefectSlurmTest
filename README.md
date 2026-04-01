@@ -79,28 +79,22 @@ Press `Ctrl+C` to stop everything.
 
 Expected output: Bell state — roughly 50% `s_00`, 50% `s_11`.
 
-**Other test jobs in src/test/..**
-- Handler path: `src/test/handler_suppress.py`
-- Payload:
-{
-    "p_values"    : [0.001, 0.003, 0.005, 0.007, 0.01, 0.015, 0.02],
-    "distances"   : [3, 5],
-    "shots"       : 5000,
-    "noiseless"   : true
-}
-- Device: `aer_simulator` · Shots: `1024`
+**Other test handlers in `src/test/`:**
 
-- Handler path: `src/test/handler_qec.py`
-- Payload:
-{
-    "p_values":    [0.001, 0.005, 0.01, 0.02, 0.05, 0.1],
-    "shots":       2048,
-    "error_types": ["dep"],
-    "noiseless":   true
-}
-- Device: `aer_simulator` · Shots: `1024`
+| Handler | What it runs |
+|---|---|
+| `handler_suppress.py` | Surface code d=3 vs d=5 logical error rate vs physical error rate |
+| `handler_qec.py` | Steane [[7,1,3]] logical error rate under depolarising noise |
+| `handler_mirror.py` | Mirror randomized benchmarking with random Clifford circuits |
+| `handler_rb.py` | Standard randomized benchmarking — gate fidelity decay curve |
+| `handler_qv.py` | Quantum Volume measurement |
+| `handler_qaoa.py` | QAOA MaxCut — full variational loop in `processing()` |
+| `handler_vqe.py` | VQE H₂ ground state energy |
+| `handler_tomo_state.py` | State tomography |
+| `handler_tomo_process.py` | Process tomography |
 
-Comment: ignore shots value in this payload, the current Shots on our template was hardcoded, I just test if it did overide the system
+Each handler file contains its own payload schema in the module docstring.
+
 ---
 
 ## Architecture
@@ -131,7 +125,16 @@ PrefectSlurmTest/
 │   ├── mock_slurm/        FastAPI REST API, job scheduler, Aer executor
 │   ├── dashboard/         FastAPI UI, htmx partials, SSE log streaming
 │   └── test/
-│       └── handler.py     Reference handler (2-qubit Bell circuit)
+│       ├── handler.py              Reference handler (2-qubit Bell circuit)
+│       ├── handler_suppress.py     Surface code logical error rate
+│       ├── handler_qec.py          Steane [[7,1,3]] logical error rate
+│       ├── handler_mirror.py       Mirror randomized benchmarking
+│       ├── handler_rb.py           Randomized benchmarking
+│       ├── handler_qv.py           Quantum Volume
+│       ├── handler_qaoa.py         QAOA MaxCut
+│       ├── handler_vqe.py          VQE H₂ ground state energy
+│       ├── handler_tomo_state.py   State tomography
+│       └── handler_tomo_process.py Process tomography
 │
 ├── tests/                 unittest suite
 ├── jobs/                  Runtime artifact store — one dir per job
@@ -163,7 +166,7 @@ def post_processing(job_result) -> dict:
     }
 ```
 
-> **`counts_safe()` is required.** Returning raw bitstring keys (`"00"`, `"11"`) causes the result UI to render an empty array. The utility prefixes them with `s_` to fix this. See `docs/quapp-pipeline.md` for the full explanation.
+> **`counts_safe()` is required.** Returning raw bitstring keys (`"00"`, `"11"`) causes the result UI to render an empty array. The utility prefixes them with `s_` to fix this. See `docs/quapp-official-pipeline.md` for the full explanation.
 
 Submit via the dashboard: enter the handler file path and a JSON payload.
 No server restart needed — the handler is freshly imported for every job.
@@ -194,10 +197,13 @@ python -m unittest discover -s tests -p "test_*.py"
 
 | Doc | What it answers |
 |---|---|
-| [`docs/Prefect_Slurm.md`](docs/Prefect_Slurm.md) | How the system works — architecture, design decisions, migration path |
-| [`docs/quapp-pipeline.md`](docs/quapp-pipeline.md) | Handler contract — confirmed API surface, quirks, error behaviour |
-| [`docs/report.md`](docs/report.md) | Plain-English explainer for stakeholders |
-| [`docs/suggestions.md`](docs/suggestions.md) | Gaps and roadmap for a production-grade v2 |
+| [`docs/overview.md`](docs/overview.md) | Architecture, design decisions, full job lifecycle, migration path |
+| [`docs/quapp-official-pipeline.md`](docs/quapp-official-pipeline.md) | Handler contract — confirmed API surface, quirks, error behaviour |
+| [`docs/proposal.md`](docs/proposal.md) | Proposal to refactor the official Quapp handler processor pipeline |
+| [`docs/simp-proposal.md`](docs/simp-proposal.md) | Executive brief — non-technical summary of the improvement case |
+| [`docs/refactor-design.md`](docs/refactor-design.md) | Technical design for the handler processor refactor |
+| [`docs/report_market_20260401.md`](docs/report_market_20260401.md) | Market research + Quantum-Broker architecture redesign rationale |
+| [`docs/old-suggestions.md`](docs/old-suggestions.md) | Gaps and roadmap for a production-grade v2 (2026-03-27) |
 | [`docs/README.md`](docs/README.md) | Doc map — which document to read for what |
 
 ---
@@ -211,6 +217,6 @@ The system is structured so each concern is isolated:
 | Point at real Slurm REST API | `SLURM_URL` env var | 1 line |
 | Switch to `sbatch`/`squeue` CLI | `src/prefect_flow/slurm_client.py` | 1 file |
 | Move artifacts to shared NFS | `JOBS_DIR` in `src/mock_slurm/executor.py` | 1 constant |
-| Add QPU provider (IBM, Braket, IonQ) | New provider plugin (see `docs/suggestions.md`) | New file |
+| Add QPU provider (IBM, Braket, IonQ) | New provider plugin (see `docs/old-suggestions.md`) | New file |
 
 Flow logic, dashboard, and handler code transfer unchanged.
