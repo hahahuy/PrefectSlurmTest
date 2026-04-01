@@ -59,6 +59,43 @@ def counts_safe(counts: dict[str, int]) -> dict[str, int]:
     return {"s_" + k: v for k, v in counts.items()}
 
 
+# =============================================================================
+# Error taxonomy (spec §4.2)
+# =============================================================================
+
+class QuappError(Exception):
+    """Base class for all typed Quapp pipeline exceptions."""
+    def __init__(self, *, stage: str, message: str, recovery_hint: str):
+        super().__init__(message)
+        self.stage:         str = stage
+        self.message:       str = message
+        self.recovery_hint: str = recovery_hint
+
+
+class PreparationError(QuappError):
+    """Raised when circuit_preparation_fn raises an exception."""
+
+
+class TranspilationError(QuappError):
+    """Raised when the circuit is incompatible with the target device topology."""
+
+
+class ExecutionError(QuappError):
+    """Raised on hardware timeout, device fault, or poll duration exceeded."""
+
+
+class AnalysisError(QuappError):
+    """Raised when result parsing or metadata extraction fails."""
+
+
+class PostProcessingError(QuappError):
+    """Raised when post_processing_fn raises an exception."""
+
+
+class QuotaError(QuappError):
+    """Raised when shot budget or API rate limit is exceeded."""
+
+
 # ---------------------------------------------------------------------------
 # Payload context  (mirrors main quapp's request-context pattern)
 # ---------------------------------------------------------------------------

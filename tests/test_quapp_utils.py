@@ -199,5 +199,45 @@ class TestExtractAnalysisExtended(unittest.TestCase):
         self.assertIsNone(r.get("calibration_snapshot"))
 
 
+from quapp_utils import (
+    QuappError, PreparationError, TranspilationError,
+    ExecutionError, AnalysisError, PostProcessingError, QuotaError,
+)
+
+
+class TestErrorTaxonomy(unittest.TestCase):
+    def test_quapp_error_is_exception(self):
+        self.assertTrue(issubclass(QuappError, Exception))
+
+    def test_all_subclasses_inherit_quapp_error(self):
+        for cls in (PreparationError, TranspilationError, ExecutionError,
+                    AnalysisError, PostProcessingError, QuotaError):
+            self.assertTrue(issubclass(cls, QuappError), f"{cls} not subclass of QuappError")
+
+    def test_fields_set_on_raise(self):
+        try:
+            raise PreparationError(
+                stage="preparation",
+                message="circuit raised",
+                recovery_hint="Fix circuit_preparation_fn",
+            )
+        except PreparationError as e:
+            self.assertEqual(e.stage, "preparation")
+            self.assertEqual(e.message, "circuit raised")
+            self.assertEqual(e.recovery_hint, "Fix circuit_preparation_fn")
+
+    def test_execution_error_is_catchable_as_quapp_error(self):
+        with self.assertRaises(QuappError):
+            raise ExecutionError(
+                stage="execution",
+                message="timeout",
+                recovery_hint="Retry",
+            )
+
+    def test_quota_error_has_required_fields(self):
+        e = QuotaError(stage="execution", message="rate limit", recovery_hint="Wait")
+        self.assertEqual(e.stage, "execution")
+
+
 if __name__ == "__main__":
     unittest.main()
