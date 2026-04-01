@@ -1,9 +1,8 @@
 # Proposal: Refactoring the Quapp Handler Processor Architecture
 
-**To:** Team Lead
-**From:** Engineering
-**Date:** 2026-04-01
-**Re:** Why we should refactor the official quapp handler processing pipeline and how to make it work better for each user type
+> For ms.Thao
+> Date: 2026-04-01
+> Re: Why we should refactor the official quapp handler processing pipeline and how to make it work better for each user type
 
 ---
 
