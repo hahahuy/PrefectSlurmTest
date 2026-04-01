@@ -8,7 +8,7 @@ Read this file first to find the right document.
 
 | Document | Audience | Purpose | Start here if… |
 |---|---|---|---|
-| **def-PrefectSlurm.md** | New dev joining the project | Architecture + onboarding | You just cloned the repo and want to understand what exists and why |
+| **overview.md** | New dev joining the project | Architecture + onboarding | You just cloned the repo and want to understand what exists and why |
 | **quapp-official-pipeline.md** | Handler authors | Confirmed Quapp contract, quirks, API surface | You are writing or debugging a `handler.py` |
 | **old-suggestions.md** | Architects / roadmap discussion | Gaps + v2 design (2026-03-27) | You want to know what was missing and what to build next |
 | **proposal.md** | ms. Thao | Refactoring the official Quapp handler processor pipeline | You are evaluating whether to refactor the official pipeline |
@@ -18,7 +18,7 @@ Read this file first to find the right document.
 
 ---
 
-## def-PrefectSlurm.md
+## overview.md
 
 **The primary technical reference for contributors.**
 
@@ -51,7 +51,7 @@ Covers the *confirmed, empirically tested* Quapp contract:
 - Error classes: module-level exception vs. `processing()` exception vs. wrong return type
 - Full probe history showing how each behaviour was discovered
 
-**Source of truth if anything in `def-PrefectSlurm.md` contradicts it** — this file documents what the live platform actually does, verified across 5 probe runs.
+**Source of truth if anything in `overview.md` contradicts it** — this file documents what the live platform actually does, verified across 5 probe runs.
 
 ---
 
@@ -64,7 +64,7 @@ real Slurm integration, persistent job database, result caching, auth/multi-tena
 async callbacks, circuit optimization, cost tracking, structured logging, and environment templates.
 
 Also contains five **quick wins** — all five were applied to the codebase on 2026-03-28
-and are now reflected in `def-PrefectSlurm.md`. Superseded for roadmap discussions
+and are now reflected in `overview.md`. Superseded for roadmap discussions
 by `proposal.md` and `report_market_20260401.md`.
 
 ---
@@ -119,7 +119,7 @@ proposal.md / report_market_20260401.md
 refactor-design.md
   "How do we implement the refactor?" (engineers)
        ↓
-def-PrefectSlurm.md          quapp-official-pipeline.md
+overview.md                  quapp-official-pipeline.md
   "How does the current          "What API does the platform
    code work?"                    expose to my handler.py?"
        ↓
@@ -135,7 +135,7 @@ These are not reference material — they are working documents produced during 
 
 | Path | Contents |
 |------|----------|
-| `Handoff.md` | Latest session handoff |
+| `dev-Handoff.md` | Latest session handoff |
 | `handoff/` | Archived handoff documents |
 | `superpowers/plans/` | Agentic implementation plans |
 | `superpowers/specs/` | Agentic design specs |
