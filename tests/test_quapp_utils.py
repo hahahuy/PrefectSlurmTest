@@ -67,6 +67,7 @@ class TestExtractAnalysis(unittest.TestCase):
 
 
 import dataclasses
+import qiskit
 from quapp_utils import HandlerContext, QuappResult
 
 
@@ -126,6 +127,76 @@ class TestQuappResult(unittest.TestCase):
 
     def test_is_dataclass(self):
         self.assertTrue(dataclasses.is_dataclass(QuappResult))
+
+
+class TestExtractAnalysisExtended(unittest.TestCase):
+    class _FakeResult:
+        def get_counts(self):
+            return {"00": 400, "11": 600}
+
+    def _make_qc(self, n=1):
+        from qiskit import QuantumCircuit
+        qc = QuantumCircuit(n, n)
+        qc.h(0)
+        qc.measure(0, 0)
+        return qc
+
+    def test_returns_new_reproducibility_keys(self):
+        from qiskit import QuantumCircuit, transpile
+        from qiskit_aer import AerSimulator
+        qc = self._make_qc()
+        backend = AerSimulator()
+        tqc = transpile(qc, backend=backend, optimization_level=1)
+        r = quapp_utils.extract_analysis(
+            self._FakeResult(), 0.5, 1024, backend=backend,
+            original_circuit=qc, transpiled_circuit=tqc,
+        )
+        for key in ("calibration_snapshot", "transpiler_version", "qubit_layout",
+                    "circuit_depth_before", "circuit_depth_after", "swap_count"):
+            self.assertIn(key, r)
+
+    def test_transpiler_version_is_string(self):
+        from qiskit import QuantumCircuit, transpile
+        from qiskit_aer import AerSimulator
+        qc = self._make_qc()
+        backend = AerSimulator()
+        tqc = transpile(qc, backend=backend, optimization_level=1)
+        r = quapp_utils.extract_analysis(
+            self._FakeResult(), 0.5, 1024, backend=backend,
+            original_circuit=qc, transpiled_circuit=tqc,
+        )
+        self.assertIsInstance(r["transpiler_version"], str)
+        self.assertIn("qiskit", r["transpiler_version"])
+
+    def test_circuit_depth_before_and_after_are_ints(self):
+        from qiskit import QuantumCircuit, transpile
+        from qiskit_aer import AerSimulator
+        qc = self._make_qc()
+        backend = AerSimulator()
+        tqc = transpile(qc, backend=backend, optimization_level=1)
+        r = quapp_utils.extract_analysis(
+            self._FakeResult(), 0.5, 1024, backend=backend,
+            original_circuit=qc, transpiled_circuit=tqc,
+        )
+        self.assertIsInstance(r["circuit_depth_before"], int)
+        self.assertIsInstance(r["circuit_depth_after"], int)
+
+    def test_swap_count_is_int(self):
+        from qiskit import QuantumCircuit, transpile
+        from qiskit_aer import AerSimulator
+        qc = self._make_qc()
+        backend = AerSimulator()
+        tqc = transpile(qc, backend=backend, optimization_level=1)
+        r = quapp_utils.extract_analysis(
+            self._FakeResult(), 0.5, 1024, backend=backend,
+            original_circuit=qc, transpiled_circuit=tqc,
+        )
+        self.assertIsInstance(r["swap_count"], int)
+
+    def test_backward_compat_no_kwargs(self):
+        r = quapp_utils.extract_analysis(self._FakeResult(), 0.5, 1024)
+        self.assertIn("histogram", r)
+        self.assertIsNone(r.get("calibration_snapshot"))
 
 
 if __name__ == "__main__":

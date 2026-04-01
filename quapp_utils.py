@@ -97,37 +97,75 @@ def get_payload() -> dict | None:
 # ANALYSIS stage helpers
 # ---------------------------------------------------------------------------
 
-def extract_analysis(job_result, exec_elapsed_s: float, shots: int) -> dict:
+def extract_analysis(
+    job_result,
+    exec_elapsed_s: float,
+    shots: int,
+    *,
+    backend=None,
+    original_circuit=None,
+    transpiled_circuit=None,
+) -> dict:
     """
     Extract ANALYSIS-stage metrics from an Aer job result.
 
-    Mirrors what the main quapp does in device.py ANALYSIS stage:
-      - histogram_data    = _produce_histogram_data(job_result)
-      - provider_job_id   = _get_provider_job_id(job)
-      - job_status        = _get_job_status(job)
-      - execution_time    = _calculate_execution_time(job_result)   (ms)
-      - shots             = _get_shots(job_result)
+    Optional keyword arguments add reproducibility metadata (spec §4.2):
+        backend            — Aer backend instance (for calibration_snapshot)
+        original_circuit   — QuantumCircuit before transpile (for circuit_depth_before)
+        transpiled_circuit — QuantumCircuit after transpile (for qubit_layout, depth_after, swap_count)
 
-    Returns a dict with keys:
-        histogram         – raw counts dict (may be empty on error)
-        provider_job_id   – "local" (Aer has no vendor job ID)
-        job_status        – "DONE" or "ERROR"
-        execution_time_ms – int, milliseconds
-        shots             – int
+    When keyword args are omitted the function behaves identically to the old 3-arg signature.
     """
+    import qiskit
+
     execution_time_ms = round(exec_elapsed_s * 1000)
 
     try:
-        histogram = job_result.get_counts()
+        histogram  = job_result.get_counts()
         job_status = "DONE"
     except Exception:
-        histogram = {}
+        histogram  = {}
         job_status = "ERROR"
 
+    # -- Reproducibility fields -----------------------------------------------
+    calibration_snapshot = None
+    if backend is not None:
+        try:
+            props = backend.properties()
+            calibration_snapshot = props.to_dict() if props is not None else None
+        except Exception:
+            calibration_snapshot = None
+
+    transpiler_version = f"qiskit=={qiskit.__version__}"
+
+    qubit_layout = None
+    circuit_depth_after = None
+    swap_count = None
+    if transpiled_circuit is not None:
+        try:
+            layout = transpiled_circuit.layout
+            if layout is not None and hasattr(layout, "final_layout"):
+                fl = layout.final_layout
+                qubit_layout = list(fl) if fl is not None else None
+        except Exception:
+            qubit_layout = None
+        circuit_depth_after = int(transpiled_circuit.depth())
+        swap_count = int(transpiled_circuit.count_ops().get("swap", 0))
+
+    circuit_depth_before = None
+    if original_circuit is not None:
+        circuit_depth_before = int(original_circuit.depth())
+
     return {
-        "histogram": histogram,
-        "provider_job_id": "local",
-        "job_status": job_status,
-        "execution_time_ms": execution_time_ms,
-        "shots": shots,
+        "histogram":            histogram,
+        "provider_job_id":      "local",
+        "job_status":           job_status,
+        "execution_time_ms":    execution_time_ms,
+        "shots":                shots,
+        "calibration_snapshot": calibration_snapshot,
+        "transpiler_version":   transpiler_version,
+        "qubit_layout":         qubit_layout,
+        "circuit_depth_before": circuit_depth_before,
+        "circuit_depth_after":  circuit_depth_after,
+        "swap_count":           swap_count,
     }
