@@ -200,7 +200,13 @@ def prompt_payload():
 def load_handler(path):
     """
     Dynamically load a handler module from a file path.
-    Returns (processing_fn, post_processing_fn) or exits on error.
+
+    Supports two naming conventions:
+      - Legacy (quapp_local): ``processing(payload)`` / ``post_processing(result)``
+      - Main quapp contract:  ``circuit_preparation_fn()`` / ``post_processing_fn(result)``
+
+    Returns (prep_fn, post_fn, contract) where contract is "legacy" or "main",
+    or exits on error.
     """
     if not os.path.isfile(path):
         print(f"[ERROR] Handler file not found: {path}")
@@ -215,17 +221,27 @@ def load_handler(path):
         traceback.print_exc()
         sys.exit(1)
 
-    missing = []
-    if not hasattr(module, "processing"):
-        missing.append("processing")
-    if not hasattr(module, "post_processing"):
-        missing.append("post_processing")
-
-    if missing:
-        print(f"[ERROR] Handler '{path}' is missing required function(s): {missing}")
+    # Determine preparation function
+    if hasattr(module, "circuit_preparation_fn"):
+        prep_fn = module.circuit_preparation_fn
+        contract = "main"
+    elif hasattr(module, "processing"):
+        prep_fn = module.processing
+        contract = "legacy"
+    else:
+        print(f"[ERROR] Handler '{path}' must define 'circuit_preparation_fn' or 'processing'")
         sys.exit(1)
 
-    return module.processing, module.post_processing
+    # Determine post-processing function
+    if hasattr(module, "post_processing_fn"):
+        post_fn = module.post_processing_fn
+    elif hasattr(module, "post_processing"):
+        post_fn = module.post_processing
+    else:
+        print(f"[ERROR] Handler '{path}' must define 'post_processing_fn' or 'post_processing'")
+        sys.exit(1)
+
+    return prep_fn, post_fn, contract
 
 
 # =============================================================================
@@ -307,6 +323,20 @@ def show_json_output(result):
         print(f"  Raw result: {result!r}")
 
 
+def show_analysis_summary(analysis: dict):
+    """Print the ANALYSIS stage metrics as a table."""
+    section("ANALYSIS Summary")
+    rows = [
+        ("provider_job_id",   analysis.get("provider_job_id", "—")),
+        ("job_status",        analysis.get("job_status", "—")),
+        ("execution_time_ms", analysis.get("execution_time_ms", "—")),
+        ("shots",             analysis.get("shots", "—")),
+        ("histogram_keys",    len(analysis.get("histogram", {}))),
+    ]
+    for label, value in rows:
+        print(f"  {label:<20}  {value}")
+
+
 # =============================================================================
 # Pipeline execution
 # =============================================================================
@@ -318,16 +348,20 @@ def _is_placeholder(qc):
 
 def run_pipeline(handler_path, device_name, backend_factory, shots, payload):
     """
-    Execute the full Quapp-style pipeline:
-      1. processing(payload) -> QuantumCircuit
-      2. transpile + backend.run()
-      3. post_processing(result) -> JSON-serialisable dict
+    Execute the Quapp-style pipeline (4 stages locally):
+      1. PREPARATION  — prep_fn() / prep_fn(payload)  → QuantumCircuit
+      2. EXECUTION    — transpile + backend.run()
+      3. ANALYSIS     — extract histogram, execution_time, shots, job_status
+      4. FINALIZATION — post_fn(result) → JSON-serialisable dict
     """
+    from quapp_utils import set_payload, extract_analysis
+
     total_start = time.perf_counter()
     job_status  = "DONE"
     post_result = None
     qc_to_draw  = None
     job_result  = None
+    analysis    = {}
 
     print()
     print("=" * 62)
@@ -339,14 +373,19 @@ def run_pipeline(handler_path, device_name, backend_factory, shots, payload):
     print()
 
     # -- Load handler ----------------------------------------------------------
-    processing_fn, post_processing_fn = load_handler(handler_path)
+    processing_fn, post_processing_fn, contract = load_handler(handler_path)
 
-    # -- Step 1: PREPARATION ---------------------------------------------------
+    # -- Stage 1: PREPARATION --------------------------------------------------
     log_info("Handle Invocation: start")
     log_debug("PREPARATION_TRIGGERED")
 
+    set_payload(payload)   # inject payload for circuit_preparation_fn() callers
+
     try:
-        qc = processing_fn(payload)
+        if contract == "legacy":
+            qc = processing_fn(payload)
+        else:
+            qc = processing_fn()
     except Exception as exc:
         log_error(f"PREPARATION_FAILED: {exc}")
         traceback.print_exc()
@@ -356,11 +395,10 @@ def run_pipeline(handler_path, device_name, backend_factory, shots, payload):
         print(f"\n-- Total completion time: {elapsed:.3f}s --")
         return
 
-    # Validate return type
     if not isinstance(qc, QuantumCircuit):
         actual_type = type(qc).__name__
         log_error(f"Invalid circuit type: {actual_type}")
-        log_error("PREPARATION_FAILED: processing() must return a QuantumCircuit")
+        log_error("PREPARATION_FAILED: preparation function must return a QuantumCircuit")
         log_info("Job status: FAILED")
         elapsed = time.perf_counter() - total_start
         log_info(f"Total time: {elapsed:.3f}s")
@@ -372,7 +410,7 @@ def run_pipeline(handler_path, device_name, backend_factory, shots, payload):
     qc_to_draw = qc
     is_placeholder_circuit = _is_placeholder(qc)
 
-    # -- Step 2: EXECUTION -----------------------------------------------------
+    # -- Stage 2: EXECUTION ----------------------------------------------------
     try:
         backend = backend_factory()
     except Exception as exc:
@@ -402,7 +440,15 @@ def run_pipeline(handler_path, device_name, backend_factory, shots, payload):
 
     log_info(f"Backend completed in {exec_elapsed:.3f}s")
 
-    # -- Step 3: FINALIZATION --------------------------------------------------
+    # -- Stage 3: ANALYSIS -----------------------------------------------------
+    log_debug("ANALYSIS_TRIGGERED")
+    analysis = extract_analysis(job_result, exec_elapsed, shots)
+    log_debug(f"histogram keys: {len(analysis['histogram'])}, "
+              f"execution_time_ms: {analysis['execution_time_ms']}, "
+              f"shots: {analysis['shots']}")
+    log_info("ANALYSIS_PASSED")
+
+    # -- Stage 4: FINALIZATION -------------------------------------------------
     log_info("Execute post_processing()")
 
     try:
@@ -426,11 +472,14 @@ def run_pipeline(handler_path, device_name, backend_factory, shots, payload):
     if job_result is not None:
         show_histogram(job_result, is_placeholder=is_placeholder_circuit)
 
+    show_analysis_summary(analysis)
+
     if post_result is not None:
         show_json_output(post_result)
     else:
         section("JSON Output")
         print("  (no result - post_processing() failed)")
+
 
     print()
     print(f"-- Total completion time: {total_elapsed:.3f}s --")
