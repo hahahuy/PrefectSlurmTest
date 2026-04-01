@@ -36,12 +36,19 @@ PIPELINE (mirrors real Quapp logs from probe_v5)
 """
 
 import importlib.util
+import inspect
 import json
 import os
 import sys
 import time
 import traceback
 from datetime import datetime
+
+from quapp_utils import (
+    HandlerContext, QuappResult,
+    PreparationError, PostProcessingError,
+    extract_analysis,
+)
 
 # -- Qiskit / Aer imports -----------------------------------------------------
 try:
@@ -107,6 +114,17 @@ DEVICES = {
     9:  ("aer_simulator_extended_stabilizer",    lambda: AerSimulator(method='extended_stabilizer')),
     10: ("aer_simulator_superop",                lambda: AerSimulator(method='superop')),
 }
+
+
+def _wrap_legacy_prep(fn):
+    """
+    If circuit_preparation_fn takes zero arguments (old signature),
+    wrap it so it accepts a HandlerContext and ignores it.
+    Handlers that already accept ctx are returned unchanged.
+    """
+    if len(inspect.signature(fn).parameters) == 0:
+        return lambda ctx: fn()
+    return fn
 
 
 def prompt_device():
@@ -354,7 +372,7 @@ def run_pipeline(handler_path, device_name, backend_factory, shots, payload):
       3. ANALYSIS     — extract histogram, execution_time, shots, job_status
       4. FINALIZATION — post_fn(result) → JSON-serialisable dict
     """
-    from quapp_utils import set_payload, extract_analysis
+    from quapp_utils import set_payload
 
     total_start = time.perf_counter()
     job_status  = "DONE"
@@ -379,15 +397,30 @@ def run_pipeline(handler_path, device_name, backend_factory, shots, payload):
     log_info("Handle Invocation: start")
     log_debug("PREPARATION_TRIGGERED")
 
-    set_payload(payload)   # inject payload for circuit_preparation_fn() callers
+    set_payload(payload)   # inject payload for legacy circuit_preparation_fn() callers
+
+    # Build HandlerContext for typed contract
+    ctx = HandlerContext(
+        input=payload,
+        shots=shots,
+        device_name=device_name,
+        provider_tag=device_name,
+        job_id="local",
+        callback_url=None,
+    )
 
     try:
         if contract == "legacy":
             qc = processing_fn(payload)
         else:
-            qc = processing_fn()
+            qc = _wrap_legacy_prep(processing_fn)(ctx)
     except Exception as exc:
-        log_error(f"PREPARATION_FAILED: {exc}")
+        err = PreparationError(
+            stage="preparation",
+            message=str(exc),
+            recovery_hint="Fix circuit_preparation_fn — it raised an exception.",
+        )
+        log_error(f"PREPARATION_FAILED: {err.message}")
         traceback.print_exc()
         log_info("Job status: FAILED")
         elapsed = time.perf_counter() - total_start
@@ -442,7 +475,12 @@ def run_pipeline(handler_path, device_name, backend_factory, shots, payload):
 
     # -- Stage 3: ANALYSIS -----------------------------------------------------
     log_debug("ANALYSIS_TRIGGERED")
-    analysis = extract_analysis(job_result, exec_elapsed, shots)
+    analysis = extract_analysis(
+        job_result, exec_elapsed, shots,
+        backend=backend,
+        original_circuit=qc,
+        transpiled_circuit=tqc,
+    )
     log_debug(f"histogram keys: {len(analysis['histogram'])}, "
               f"execution_time_ms: {analysis['execution_time_ms']}, "
               f"shots: {analysis['shots']}")
@@ -451,11 +489,34 @@ def run_pipeline(handler_path, device_name, backend_factory, shots, payload):
     # -- Stage 4: FINALIZATION -------------------------------------------------
     log_info("Execute post_processing()")
 
+    quapp_result = QuappResult(
+        raw=job_result,
+        histogram=analysis["histogram"],
+        execution_time=analysis["execution_time_ms"],
+        shots=analysis["shots"],
+        provider_job_id=analysis["provider_job_id"],
+        job_status=analysis["job_status"],
+        calibration_snapshot=analysis.get("calibration_snapshot"),
+        transpiler_version=analysis.get("transpiler_version"),
+        qubit_layout=analysis.get("qubit_layout"),
+        circuit_depth_before=analysis.get("circuit_depth_before"),
+        circuit_depth_after=analysis.get("circuit_depth_after"),
+        swap_count=analysis.get("swap_count"),
+    )
+
     try:
-        post_result = post_processing_fn(job_result)
+        if contract == "legacy":
+            post_result = post_processing_fn(job_result)
+        else:
+            post_result = post_processing_fn(quapp_result)
         log_info("FINALIZATION_PASSED")
     except Exception as exc:
-        log_error(f"FINALIZATION_FAILED: {exc}")
+        err = PostProcessingError(
+            stage="finalization",
+            message=str(exc),
+            recovery_hint="Fix post_processing_fn — it raised an exception.",
+        )
+        log_error(f"FINALIZATION_FAILED: {err.message}")
         traceback.print_exc()
         job_status = "FAILED"
         log_warn("Continuing to show partial output...")

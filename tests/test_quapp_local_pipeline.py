@@ -128,5 +128,79 @@ class TestRunPipelineAnalysisStage(unittest.TestCase):
         self.assertEqual(received.get("payload"), {"n": 2})
 
 
+from quapp_utils import HandlerContext, QuappResult
+
+
+class TestHandlerContextInjection(unittest.TestCase):
+
+    def _run(self, prep_name, prep_fn, post_name, post_fn, payload=None):
+        import quapp_local
+        mod = _make_handler_module(prep_fn, post_fn, prep_name, post_name)
+        spec = MagicMock()
+        spec.loader.exec_module = lambda m: None
+        backend_factory = lambda: _FakeBackend()
+        with patch("importlib.util.spec_from_file_location", return_value=spec), \
+             patch("importlib.util.module_from_spec", return_value=mod), \
+             patch("os.path.isfile", return_value=True), \
+             patch("quapp_local.transpile", side_effect=lambda qc, **kw: qc), \
+             patch("quapp_local.show_circuit"), \
+             patch("quapp_local.show_histogram"), \
+             patch("quapp_local.show_json_output"), \
+             patch("quapp_local.show_analysis_summary"), \
+             patch("builtins.print"):
+            quapp_local.run_pipeline(
+                "fake_handler.py", "aer_simulator", backend_factory,
+                1024, payload or {"n": 2}
+            )
+
+    def test_main_contract_prep_receives_handler_context(self):
+        received = {}
+        def prep(ctx):
+            received["ctx"] = ctx
+            return QuantumCircuit(1)
+        self._run("circuit_preparation_fn", prep, "post_processing_fn", lambda r: {})
+        self.assertIn("ctx", received)
+        self.assertIsInstance(received["ctx"], HandlerContext)
+
+    def test_handler_context_fields_populated(self):
+        received = {}
+        def prep(ctx):
+            received["ctx"] = ctx
+            return QuantumCircuit(1)
+        self._run("circuit_preparation_fn", prep, "post_processing_fn",
+                  lambda r: {}, payload={"key": "val"})
+        ctx = received["ctx"]
+        self.assertEqual(ctx.input, {"key": "val"})
+        self.assertEqual(ctx.shots, 1024)
+        self.assertEqual(ctx.device_name, "aer_simulator")
+
+    def test_legacy_zero_arg_handler_still_works_via_shim(self):
+        called = {"n": 0}
+        def prep():
+            called["n"] += 1
+            return QuantumCircuit(1)
+        self._run("circuit_preparation_fn", prep, "post_processing_fn", lambda r: {})
+        self.assertEqual(called["n"], 1)
+
+    def test_post_fn_receives_quapp_result(self):
+        received = {}
+        def post(result):
+            received["result"] = result
+            return {}
+        self._run("circuit_preparation_fn", lambda ctx: QuantumCircuit(1),
+                  "post_processing_fn", post)
+        self.assertIn("result", received)
+        self.assertIsInstance(received["result"], QuappResult)
+
+    def test_quapp_result_raw_attribute_is_job_result(self):
+        received = {}
+        def post(result):
+            received["result"] = result
+            return {}
+        self._run("circuit_preparation_fn", lambda ctx: QuantumCircuit(1),
+                  "post_processing_fn", post)
+        self.assertTrue(hasattr(received["result"].raw, "get_counts"))
+
+
 if __name__ == "__main__":
     unittest.main()
