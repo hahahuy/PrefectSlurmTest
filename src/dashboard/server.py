@@ -94,6 +94,119 @@ async def submit_job(
     return RedirectResponse(url="/", status_code=303)
 
 
+# ── Batch submission ─────────────────────────────────────────────
+
+_BENCHMARK_PRESET = [
+    {
+        "handler_path": "src/test/handler_qaoa.py",
+        "device": "aer_simulator",
+        "shots": 1024,
+        "payload": {
+            "edges": [[0, 1], [1, 2], [2, 3], [3, 0]],
+            "n_nodes": 4, "p": 2, "optimizer": "COBYLA", "max_iter": 200,
+        },
+    },
+    {
+        "handler_path": "src/test/handler_vqe.py",
+        "device": "aer_simulator_statevector",
+        "shots": 1024,
+        "payload": {
+            "bond_length": 0.735, "optimizer": "COBYLA",
+            "max_iter": 100, "ansatz": "RealAmplitudes", "reps": 2,
+        },
+    },
+    {
+        "handler_path": "src/test/handler_rb.py",
+        "device": "aer_simulator_stabilizer",
+        "shots": 1024,
+        "payload": {
+            "qubit": 0, "lengths": [1, 10, 20, 50, 100, 200],
+            "n_seeds": 20, "interleaved_gate": None,
+        },
+    },
+    {
+        "handler_path": "src/test/handler_qv.py",
+        "device": "aer_simulator",
+        "shots": 1024,
+        "payload": {"n_qubits": 4, "n_trials": 100},
+    },
+    {
+        "handler_path": "src/test/handler_mirror.py",
+        "device": "aer_simulator_stabilizer",
+        "shots": 1024,
+        "payload": {
+            "n_qubits": 2, "depths": [2, 4, 8, 16, 32], "n_samples": 30,
+        },
+    },
+    {
+        "handler_path": "src/test/handler_tomo_state.py",
+        "device": "aer_simulator_density_matrix",
+        "shots": 2048,
+        "payload": {"n_qubits": 2, "state": "bell", "shots_per_basis": 2048},
+    },
+    {
+        "handler_path": "src/test/handler_tomo_process.py",
+        "device": "aer_simulator_density_matrix",
+        "shots": 4096,
+        "payload": {"n_qubits": 1, "gate": "H", "shots_per_basis": 4096},
+    },
+]
+
+
+@app.get("/jobs/batch-preset")
+def batch_preset() -> list:
+    """Return the benchmark suite preset as JSON."""
+    return _BENCHMARK_PRESET
+
+
+@app.post("/jobs/batch-submit")
+async def batch_submit_jobs(request: Request, jobs_json: str = Form(...)):
+    try:
+        jobs = json.loads(jobs_json)
+        if not isinstance(jobs, list):
+            raise ValueError("Expected a JSON array")
+    except (json.JSONDecodeError, ValueError) as exc:
+        return templates.TemplateResponse("index.html", {
+            "request": request,
+            "error": f"Batch JSON invalid: {exc}",
+        }, status_code=200)
+
+    submitted = 0
+    errors: list[str] = []
+
+    for i, job in enumerate(jobs):
+        handler_path = job.get("handler_path", "")
+        payload = job.get("payload", {})
+        device = job.get("device", "aer_simulator")
+        shots = int(job.get("shots", 1024))
+
+        if not Path(handler_path).is_file():
+            errors.append(f"job[{i}]: handler not found: {handler_path}")
+            continue
+        if not isinstance(payload, dict):
+            errors.append(f"job[{i}]: payload must be a JSON object")
+            continue
+
+        await run_deployment(
+            name="quantum-hpc-job/default",
+            parameters={
+                "handler_path": handler_path,
+                "payload": payload,
+                "device": device,
+                "shots": shots,
+            },
+        )
+        submitted += 1
+
+    if errors:
+        return templates.TemplateResponse("index.html", {
+            "request": request,
+            "error": f"Submitted {submitted}/{len(jobs)} jobs. Errors: {'; '.join(errors)}",
+        }, status_code=200)
+
+    return RedirectResponse(url="/", status_code=303)
+
+
 # ── Cancel ───────────────────────────────────────────────────────
 
 @app.post("/jobs/{job_id}/cancel")
