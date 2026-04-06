@@ -40,10 +40,47 @@
         <select name="device" style="flex:1">
           <option value="aer_simulator">aer_simulator</option>
           <option value="aer_simulator_statevector">aer_simulator_statevector</option>
+          <option value="qasm_simulator">qasm_simulator</option>
+          <option value="aer_simulator_unitary">aer_simulator_unitary</option>
+          <option value="aer_simulator_density_matrix">aer_simulator_density_matrix</option>
+          <option value="statevector_simulator">statevector_simulator</option>
           <option value="aer_simulator_stabilizer">aer_simulator_stabilizer</option>
+          <option value="aer_simulator_matrix_product_state">aer_simulator_matrix_product_state</option>
+          <option value="aer_simulator_extended_stabilizer">aer_simulator_extended_stabilizer</option>
+          <option value="aer_simulator_superop">aer_simulator_superop</option>
         </select>
         <input name="shots" value="1024" style="width:80px">
         <button type="submit" class="btn" style="white-space:nowrap">▶ Submit</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Panel C: Batch Submit -->
+<div class="card">
+  <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
+    <span>Batch Submit</span>
+    <div style="display:flex;gap:8px">
+      <button id="btn-preset" class="btn" style="font-size:11px;padding:3px 10px;opacity:0.85">
+        ⚗ Load Benchmark Suite (7 handlers)
+      </button>
+      <button id="btn-clear" class="btn" style="font-size:11px;padding:3px 10px;opacity:0.55">
+        ✕ Clear
+      </button>
+    </div>
+  </div>
+  <div class="card-body">
+    <p style="font-size:11px;opacity:0.45;margin-bottom:10px">
+      JSON array of <code>{"handler_path", "payload", "device", "shots"}</code> objects.
+      Each entry becomes one Prefect flow run.
+    </p>
+    <form method="post" action="/jobs/batch-submit">
+      <textarea id="batch_jobs_json" name="jobs_json" rows="12"
+                style="font-family:monospace;font-size:11px;width:100%;box-sizing:border-box"
+                placeholder='[{"handler_path": "src/test/handler_qaoa.py", "payload": {...}, "device": "aer_simulator", "shots": 1024}]'></textarea>
+      <div style="display:flex;justify-content:flex-end;margin-top:8px">
+        <span id="batch_job_count" style="font-size:11px;opacity:0.4;align-self:center;margin-right:12px"></span>
+        <button type="submit" class="btn" style="white-space:nowrap">▶▶ Submit All</button>
       </div>
     </form>
   </div>
@@ -63,6 +100,7 @@
 </div>
 
 <script>
+// ── Single-job handler upload ──────────────────────────────────
 document.getElementById('handler_upload').addEventListener('change', async function () {
   const file = this.files[0];
   if (!file) return;
@@ -80,6 +118,45 @@ document.getElementById('handler_upload').addEventListener('change', async funct
   } catch (e) {
     status.textContent = '✗ upload failed';
     status.style.color = '#f87171';
+  }
+});
+
+// ── Batch submit helpers ───────────────────────────────────────
+const batchTA = document.getElementById('batch_jobs_json');
+const batchCount = document.getElementById('batch_job_count');
+
+function updateCount() {
+  try {
+    const jobs = JSON.parse(batchTA.value);
+    if (Array.isArray(jobs)) {
+      batchCount.textContent = jobs.length + ' job' + (jobs.length !== 1 ? 's' : '');
+      return;
+    }
+  } catch (_) {}
+  batchCount.textContent = '';
+}
+
+batchTA.addEventListener('input', updateCount);
+
+document.getElementById('btn-clear').addEventListener('click', function () {
+  batchTA.value = '';
+  batchCount.textContent = '';
+});
+
+document.getElementById('btn-preset').addEventListener('click', async function () {
+  this.textContent = 'Loading…';
+  this.disabled = true;
+  try {
+    const resp = await fetch('/jobs/batch-preset');
+    if (!resp.ok) throw new Error(resp.statusText);
+    const data = await resp.json();
+    batchTA.value = JSON.stringify(data, null, 2);
+    updateCount();
+  } catch (e) {
+    batchTA.value = '// Error loading preset: ' + e.message;
+  } finally {
+    this.textContent = '⚗ Load Benchmark Suite (7 handlers)';
+    this.disabled = false;
   }
 });
 </script>

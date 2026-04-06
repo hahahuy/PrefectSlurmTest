@@ -136,17 +136,25 @@ def execute_job(record: JobRecord, cancel_flag: threading.Event) -> None:
     step.started_at = datetime.now(timezone.utc)
 
     try:
-        _log(record.job_id, "prepare", f"loading handler: {record.handler_path}")
-        handler_module, prep_fn, post_fn, contract = _load_handler(record.handler_path)
-        _log(record.job_id, "prepare", f"contract: {contract}")
-
-        if contract == "main":
-            set_payload(record.payload)
-            _log(record.job_id, "prepare", "calling circuit_preparation_fn()")
-            qc = prep_fn()
+        if record.ir_payload is not None:
+            _log(record.job_id, "prepare", "loading circuit from ir_payload (QASM3)")
+            from qiskit import qasm3  # type: ignore
+            qc = qasm3.loads(record.ir_payload)
+            handler_module = None
+            contract = "ir"
+            _log(record.job_id, "prepare", f"circuit loaded: {qc.num_qubits} qubits")
         else:
-            _log(record.job_id, "prepare", "calling processing()")
-            qc = prep_fn(record.payload)
+            _log(record.job_id, "prepare", f"loading handler: {record.handler_path}")
+            handler_module, prep_fn, post_fn, contract = _load_handler(record.handler_path)
+            _log(record.job_id, "prepare", f"contract: {contract}")
+
+            if contract == "main":
+                set_payload(record.payload)
+                _log(record.job_id, "prepare", "calling circuit_preparation_fn()")
+                qc = prep_fn()
+            else:
+                _log(record.job_id, "prepare", "calling processing()")
+                qc = prep_fn(record.payload)
 
         _log(record.job_id, "prepare",
              f"circuit: {qc.num_qubits} qubits, depth {qc.depth()}")
@@ -269,10 +277,14 @@ def execute_job(record: JobRecord, cancel_flag: threading.Event) -> None:
     step.started_at = datetime.now(timezone.utc)
 
     try:
-        fn_name = "post_processing_fn" if contract == "main" else "post_processing"
-        _log(record.job_id, "finalize", f"calling {fn_name}()")
-
-        output = post_fn(result_obj)
+        if contract == "ir":
+            # No post-processing function for IR-submitted jobs
+            _log(record.job_id, "finalize", "ir contract: skipping post_processing_fn")
+            output = {}
+        else:
+            fn_name = "post_processing_fn" if contract == "main" else "post_processing"
+            _log(record.job_id, "finalize", f"calling {fn_name}()")
+            output = post_fn(result_obj)
 
         _write_atomic(job_dir / "output.json", json.dumps(output))
         step.state = StepState.COMPLETED

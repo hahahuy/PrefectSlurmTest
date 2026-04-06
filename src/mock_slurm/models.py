@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class JobState(str, Enum):
@@ -33,15 +33,24 @@ class StepInfo(BaseModel):
 
 
 class JobSubmit(BaseModel):
-    handler_path: str
+    handler_path: str = ""
     payload: dict
     device: str = "aer_simulator"
     shots: int = 1024
+    ir_payload: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _require_handler_or_ir(self) -> "JobSubmit":
+        if not self.handler_path and self.ir_payload is None:
+            raise ValueError(
+                "JobSubmit requires at least one of 'handler_path' or 'ir_payload'"
+            )
+        return self
 
 
 class JobRecord(BaseModel):
     job_id: int
-    handler_path: str
+    handler_path: str = ""
     payload: dict
     device: str
     shots: int
@@ -58,6 +67,7 @@ class JobRecord(BaseModel):
         ]
     )
     error: Optional[str] = None
+    ir_payload: Optional[str] = None
 
 
 class JobSubmitResponse(BaseModel):

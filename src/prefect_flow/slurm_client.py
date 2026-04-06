@@ -11,20 +11,26 @@ class SlurmClient:
 
     async def submit_job(
         self,
-        handler_path: str,
-        payload: dict,
+        handler_path: str = "",
+        payload: dict = None,
         device: str = "aer_simulator",
         shots: int = 1024,
+        ir_payload: str | None = None,
     ) -> int:
+        if payload is None:
+            payload = {}
+        body: dict = {
+            "handler_path": handler_path,
+            "payload": payload,
+            "device": device,
+            "shots": shots,
+        }
+        if ir_payload is not None:
+            body["ir_payload"] = ir_payload
         async with httpx.AsyncClient() as client:
             resp = await client.post(
                 f"{self.base_url}/jobs",
-                json={
-                    "handler_path": handler_path,
-                    "payload": payload,
-                    "device": device,
-                    "shots": shots,
-                },
+                json=body,
                 timeout=10.0,
             )
             resp.raise_for_status()

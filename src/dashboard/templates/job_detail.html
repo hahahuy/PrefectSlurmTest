@@ -29,6 +29,16 @@
   </div>
 </div>
 
+<!-- Panel C2: Handler Pipeline (live via SSE) -->
+<div class="card">
+  <div class="card-header">Handler Pipeline</div>
+  <div class="card-body" style="overflow-x:auto">
+    <div id="handler-pipeline">
+      {{ handler_pipeline_html | safe }}
+    </div>
+  </div>
+</div>
+
 <!-- Panel D: Steps + Log -->
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px">
   <div class="card">
@@ -126,6 +136,9 @@ if (["PENDING", "RUNNING"].includes(jobState)) {
       fetch(`/partials/pipeline-svg/${jobId}`)
         .then(r => r.text())
         .then(html => document.getElementById("pipeline-diagram").innerHTML = html);
+      fetch(`/partials/handler-pipeline/${jobId}`)
+        .then(r => r.text())
+        .then(html => document.getElementById("handler-pipeline").innerHTML = html);
       return;
     }
     const panel = document.getElementById("log-panel");

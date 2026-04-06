@@ -94,6 +94,119 @@ async def submit_job(
     return RedirectResponse(url="/", status_code=303)
 
 
+# ── Batch submission ─────────────────────────────────────────────
+
+_BENCHMARK_PRESET = [
+    {
+        "handler_path": "src/test/handler_qaoa.py",
+        "device": "aer_simulator",
+        "shots": 1024,
+        "payload": {
+            "edges": [[0, 1], [1, 2], [2, 3], [3, 0]],
+            "n_nodes": 4, "p": 2, "optimizer": "COBYLA", "max_iter": 200,
+        },
+    },
+    {
+        "handler_path": "src/test/handler_vqe.py",
+        "device": "aer_simulator_statevector",
+        "shots": 1024,
+        "payload": {
+            "bond_length": 0.735, "optimizer": "COBYLA",
+            "max_iter": 100, "ansatz": "RealAmplitudes", "reps": 2,
+        },
+    },
+    {
+        "handler_path": "src/test/handler_rb.py",
+        "device": "aer_simulator_stabilizer",
+        "shots": 1024,
+        "payload": {
+            "qubit": 0, "lengths": [1, 10, 20, 50, 100, 200],
+            "n_seeds": 20, "interleaved_gate": None,
+        },
+    },
+    {
+        "handler_path": "src/test/handler_qv.py",
+        "device": "aer_simulator",
+        "shots": 1024,
+        "payload": {"n_qubits": 4, "n_trials": 100},
+    },
+    {
+        "handler_path": "src/test/handler_mirror.py",
+        "device": "aer_simulator_stabilizer",
+        "shots": 1024,
+        "payload": {
+            "n_qubits": 2, "depths": [2, 4, 8, 16, 32], "n_samples": 30,
+        },
+    },
+    {
+        "handler_path": "src/test/handler_tomo_state.py",
+        "device": "aer_simulator_density_matrix",
+        "shots": 2048,
+        "payload": {"n_qubits": 2, "state": "bell", "shots_per_basis": 2048},
+    },
+    {
+        "handler_path": "src/test/handler_tomo_process.py",
+        "device": "aer_simulator_density_matrix",
+        "shots": 4096,
+        "payload": {"n_qubits": 1, "gate": "H", "shots_per_basis": 4096},
+    },
+]
+
+
+@app.get("/jobs/batch-preset")
+def batch_preset() -> list:
+    """Return the benchmark suite preset as JSON."""
+    return _BENCHMARK_PRESET
+
+
+@app.post("/jobs/batch-submit")
+async def batch_submit_jobs(request: Request, jobs_json: str = Form(...)):
+    try:
+        jobs = json.loads(jobs_json)
+        if not isinstance(jobs, list):
+            raise ValueError("Expected a JSON array")
+    except (json.JSONDecodeError, ValueError) as exc:
+        return templates.TemplateResponse("index.html", {
+            "request": request,
+            "error": f"Batch JSON invalid: {exc}",
+        }, status_code=200)
+
+    submitted = 0
+    errors: list[str] = []
+
+    for i, job in enumerate(jobs):
+        handler_path = job.get("handler_path", "")
+        payload = job.get("payload", {})
+        device = job.get("device", "aer_simulator")
+        shots = int(job.get("shots", 1024))
+
+        if not Path(handler_path).is_file():
+            errors.append(f"job[{i}]: handler not found: {handler_path}")
+            continue
+        if not isinstance(payload, dict):
+            errors.append(f"job[{i}]: payload must be a JSON object")
+            continue
+
+        await run_deployment(
+            name="quantum-hpc-job/default",
+            parameters={
+                "handler_path": handler_path,
+                "payload": payload,
+                "device": device,
+                "shots": shots,
+            },
+        )
+        submitted += 1
+
+    if errors:
+        return templates.TemplateResponse("index.html", {
+            "request": request,
+            "error": f"Submitted {submitted}/{len(jobs)} jobs. Errors: {'; '.join(errors)}",
+        }, status_code=200)
+
+    return RedirectResponse(url="/", status_code=303)
+
+
 # ── Cancel ───────────────────────────────────────────────────────
 
 @app.post("/jobs/{job_id}/cancel")
@@ -130,6 +243,7 @@ async def job_detail(request: Request, job_id: int):
             pass
 
     pipeline_svg = _build_pipeline_svg(job)
+    handler_pipeline_html = _build_handler_pipeline_html(job)
 
     # Detect output shape so the template can render the right visualisation.
     # "histogram" → standard handler (has counts/probabilities)
@@ -151,6 +265,7 @@ async def job_detail(request: Request, job_id: int):
         "output_json": output_json,
         "output_type": output_type,
         "pipeline_svg": pipeline_svg,
+        "handler_pipeline_html": handler_pipeline_html,
     })
 
 
@@ -297,6 +412,19 @@ async def partial_pipeline_svg(job_id: int):
     return HTMLResponse(_build_pipeline_svg(job))
 
 
+@app.get("/partials/handler-pipeline/{job_id}", response_class=HTMLResponse)
+async def partial_handler_pipeline(job_id: int):
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(f"{SLURM_URL}/jobs/{job_id}", timeout=3.0)
+            if resp.status_code != 200:
+                return HTMLResponse("")
+            job = resp.json()
+    except Exception:
+        return HTMLResponse("")
+    return HTMLResponse(_build_handler_pipeline_html(job))
+
+
 # ── Pipeline SVG builder ─────────────────────────────────────────
 
 def _build_pipeline_svg(job: dict) -> str:
@@ -437,6 +565,208 @@ def _build_pipeline_svg(job: dict) -> str:
       stroke-dasharray="3 2" marker-end="url(#ah-gray)"/>
 </svg>'''
     return svg
+
+
+# ── Handler Pipeline HTML builder ────────────────────────────────
+
+def _build_handler_pipeline_html(job: dict) -> str:
+    """Return an HTML string showing the 5-stage Quapp handler pipeline."""
+    steps     = {s["name"]: s for s in job.get("steps", [])}
+    job_state = job.get("state", "PENDING")
+
+    p_state = steps.get("prepare",  {}).get("state", "PENDING")
+    e_state = steps.get("execute",  {}).get("state", "PENDING")
+    a_state = steps.get("analyse",  {}).get("state", "PENDING")
+    f_state = steps.get("finalize", {}).get("state", "PENDING")
+    promise_state = (
+        "COMPLETED" if job_state == "COMPLETED"
+        else "RUNNING"  if (job_state == "RUNNING" and f_state == "COMPLETED")
+        else "FAILED"   if job_state == "FAILED"
+        else "PENDING"
+    )
+
+    _COLORS = {
+        "COMPLETED": ("rgba(52,211,153,0.08)",  "#34d399"),
+        "RUNNING":   ("rgba(96,165,250,0.10)",  "#60a5fa"),
+        "FAILED":    ("rgba(248,113,113,0.08)", "#f87171"),
+    }
+    _DIM = ("rgba(255,255,255,0.02)", "rgba(255,255,255,0.12)")
+
+    def _box_style(state: str) -> str:
+        fill, stroke = _COLORS.get(state, _DIM)
+        glow = "box-shadow:0 0 8px rgba(96,165,250,0.2);" if state == "RUNNING" else ""
+        return (
+            f"flex:1;min-width:0;border-radius:7px;padding:10px 10px 8px;"
+            f"border:1px solid {stroke};background:{fill};{glow}"
+        )
+
+    def _title_color(state: str) -> str:
+        return _COLORS.get(state, (_DIM[0], "rgba(255,255,255,0.3)"))[1]
+
+    def _dur_badge(step_name: str) -> str:
+        s = steps.get(step_name, {})
+        if s.get("duration_s"):
+            return f'<span style="color:#34d399;font-size:9px">✓ {s["duration_s"]:.2f}s</span>'
+        st = s.get("state", "PENDING")
+        if st == "RUNNING":
+            return '<span style="color:#60a5fa;font-size:9px">⚙ running…</span>'
+        if st == "FAILED":
+            return '<span style="color:#f87171;font-size:9px">✗ failed</span>'
+        return '<span style="color:rgba(255,255,255,0.2);font-size:9px">⏳</span>'
+
+    def _callbacks(state: str) -> str:
+        dim = state == "PENDING"
+        cs = "rgba(100,160,220,0.4)" if dim else "#6aa0d4"
+        cd = "rgba(100,200,100,0.4)" if dim else "#6ad46a"
+        return (
+            f'<div style="display:flex;gap:4px;margin-top:6px;flex-wrap:wrap">'
+            f'<span style="font-size:8px;padding:1px 5px;border-radius:8px;'
+            f'background:#0d1a27;color:{cs};border:1px solid {cs}55">on_start→PATCH</span>'
+            f'<span style="font-size:8px;padding:1px 5px;border-radius:8px;'
+            f'background:#0d1a14;color:{cd};border:1px solid {cd}55">on_done→PATCH</span>'
+            f'</div>'
+        )
+
+    def _err(label: str, active: bool) -> str:
+        if active:
+            return (
+                f'<span style="font-size:8px;padding:1px 5px;border-radius:4px;'
+                f'background:rgba(248,113,113,0.12);color:#f87171;'
+                f'border:1px solid rgba(248,113,113,0.3);display:inline-block;margin:1px">{label}</span>'
+            )
+        return (
+            f'<span style="font-size:8px;padding:1px 5px;border-radius:4px;'
+            f'background:rgba(30,10,10,0.4);color:rgba(200,100,100,0.3);'
+            f'border:1px solid rgba(200,100,100,0.1);display:inline-block;margin:1px">{label}</span>'
+        )
+
+    def _arrow(state: str) -> str:
+        c = (
+            "#34d399"              if state == "COMPLETED"
+            else "rgba(96,165,250,0.6)" if state == "RUNNING"
+            else "rgba(255,255,255,0.12)"
+        )
+        return (
+            f'<div style="flex:none;align-self:flex-start;padding-top:20px;'
+            f'color:{c};font-size:16px;padding-left:3px;padding-right:3px">→</div>'
+        )
+
+    failed = lambda s: s == "FAILED"
+
+    # ── Stage 1: Preparation ──────────────────────────────────────
+    s1 = (
+        f'<div style="{_box_style(p_state)}">'
+        f'<div style="font-size:9px;font-weight:700;text-transform:uppercase;'
+        f'letter-spacing:.08em;color:{_title_color(p_state)};margin-bottom:4px">Preparation</div>'
+        f'{_dur_badge("prepare")}'
+        f'<div style="font-size:9px;color:rgba(255,255,255,0.45);margin-top:5px;line-height:1.5">'
+        f'<span style="color:rgba(160,150,255,0.7)">HandlerContext</span><br>'
+        f'circuit_preparation_fn(ctx)'
+        f'</div>'
+        f'{_callbacks(p_state)}'
+        f'<div style="margin-top:5px">{_err("PreparationError", failed(p_state))}</div>'
+        f'</div>'
+    )
+
+    # ── Stage 2: Execution ────────────────────────────────────────
+    s2 = (
+        f'<div style="{_box_style(e_state)}">'
+        f'<div style="font-size:9px;font-weight:700;text-transform:uppercase;'
+        f'letter-spacing:.08em;color:{_title_color(e_state)};margin-bottom:4px">Execution</div>'
+        f'{_dur_badge("execute")}'
+        f'<div style="font-size:9px;color:rgba(255,255,255,0.45);margin-top:5px;line-height:1.5">'
+        f'BackendAdapter<br>'
+        f'<span style="color:rgba(200,200,200,0.35);font-size:8.5px">sync / PollStrategy</span>'
+        f'</div>'
+        f'{_callbacks(e_state)}'
+        f'<div style="margin-top:5px">'
+        f'{_err("TranspilationError", failed(e_state))}'
+        f'{_err("ExecutionError", failed(e_state))}'
+        f'{_err("QuotaError", failed(e_state))}'
+        f'</div>'
+        f'</div>'
+    )
+
+    # ── Stage 3: Analysis ─────────────────────────────────────────
+    def _field(label: str, new: bool) -> str:
+        if new:
+            return (
+                f'<span style="font-size:7.5px;padding:1px 5px;border-radius:3px;'
+                f'background:rgba(62,207,142,0.06);color:rgba(62,207,142,0.65);'
+                f'border:1px solid rgba(62,207,142,0.15);display:inline-block;margin:1px">{label}</span>'
+            )
+        return (
+            f'<span style="font-size:7.5px;padding:1px 5px;border-radius:3px;'
+            f'background:rgba(255,255,255,0.03);color:rgba(255,255,255,0.35);'
+            f'border:1px solid rgba(255,255,255,0.1);display:inline-block;margin:1px">{label}</span>'
+        )
+    fields_html = (
+        _field("histogram", False) + _field("exec_time", False) +
+        _field("shots", False) + _field("provider_job_id", False) +
+        _field("calibration_snapshot", True) + _field("transpiler_version", True) +
+        _field("qubit_layout", True) + _field("depth_before/after", True) +
+        _field("swap_count", True)
+    )
+    s3 = (
+        f'<div style="{_box_style(a_state)}">'
+        f'<div style="font-size:9px;font-weight:700;text-transform:uppercase;'
+        f'letter-spacing:.08em;color:{_title_color(a_state)};margin-bottom:4px">Analysis</div>'
+        f'{_dur_badge("analyse")}'
+        f'<div style="margin-top:5px;line-height:1.7">{fields_html}</div>'
+        f'{_callbacks(a_state)}'
+        f'<div style="margin-top:5px">{_err("AnalysisError", failed(a_state))}</div>'
+        f'</div>'
+    )
+
+    # ── Stage 4: Finalization ─────────────────────────────────────
+    s4 = (
+        f'<div style="{_box_style(f_state)}">'
+        f'<div style="font-size:9px;font-weight:700;text-transform:uppercase;'
+        f'letter-spacing:.08em;color:{_title_color(f_state)};margin-bottom:4px">Finalization</div>'
+        f'{_dur_badge("finalize")}'
+        f'<div style="font-size:9px;color:rgba(255,255,255,0.45);margin-top:5px;line-height:1.5">'
+        f'post_processing_fn(result)<br>'
+        f'<span style="color:rgba(160,150,255,0.6);font-size:8.5px">QuappResult typed</span>'
+        f'</div>'
+        f'{_callbacks(f_state)}'
+        f'<div style="margin-top:5px">{_err("PostProcessingError", failed(f_state))}</div>'
+        f'</div>'
+    )
+
+    # ── Stage 5: Promise ──────────────────────────────────────────
+    s5 = (
+        f'<div style="{_box_style(promise_state)}">'
+        f'<div style="font-size:9px;font-weight:700;text-transform:uppercase;'
+        f'letter-spacing:.08em;color:{_title_color(promise_state)};margin-bottom:4px">Promise</div>'
+        f'<div style="font-size:9px;color:rgba(255,255,255,0.45);margin-top:5px;line-height:1.5">'
+        f'PATCH callback_url<br>'
+        f'<span style="color:rgba(200,200,200,0.35);font-size:8.5px">fire-and-forget</span>'
+        f'</div>'
+        f'<div style="margin-top:6px">'
+        f'<span style="font-size:8px;padding:1px 5px;border-radius:8px;'
+        f'background:rgba(20,10,0,0.6);color:rgba(224,112,64,0.55);'
+        f'border:1px solid rgba(224,112,64,0.2)">async</span>'
+        f'</div>'
+        f'</div>'
+    )
+
+    return (
+        f'<div style="font-size:11px">'
+        f'<div style="font-size:8px;font-weight:700;text-transform:uppercase;'
+        f'letter-spacing:.1em;color:rgba(224,112,64,0.5);margin-bottom:6px;padding-left:2px">'
+        f'⚡ background thread · circuit_running_pool · 20 threads</div>'
+        f'<div style="border:1px dashed rgba(224,112,64,0.22);border-radius:8px;'
+        f'padding:10px 12px;background:rgba(224,112,64,0.015)">'
+        f'<div style="display:flex;gap:4px;align-items:flex-start">'
+        f'{s1}{_arrow(p_state)}'
+        f'{s2}{_arrow(e_state)}'
+        f'{s3}{_arrow(a_state)}'
+        f'{s4}{_arrow(f_state)}'
+        f'{s5}'
+        f'</div>'
+        f'</div>'
+        f'</div>'
+    )
 
 
 # ── Helpers ──────────────────────────────────────────────────────
