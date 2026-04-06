@@ -6,28 +6,31 @@ Built with **Prefect** (orchestration) + **Slurm** (compute scheduling) + **Qisk
 
 ---
 
-## What It Does
+## This Branch vs Plan A
 
-```
-User submits handler.py + payload
-         ↓
-Prefect flow: validate → submit → poll → collect
-         ↓
-Mock Slurm: prepare → execute → finalize
-         ↓
-AerSimulator runs the quantum circuit
-         ↓
-Dashboard renders live logs + result histogram
-```
+This branch (`multilang/planA`, formerly `rust/planA-2`) extends the original Plan A proposal with a **multi-language ingestion pipeline**. Plan A only accepted Python `.py` handlers; this branch accepts any of:
 
-A handler is two functions the user writes:
+| Input | Language | Conversion |
+|---|---|---|
+| `.py` (Qiskit) | Python | `qasm3.dumps()` in-process |
+| `.cpp` (CUDA-Q) | C++ / nvq++ | compile → run → stdout capture |
+| `.cpp` (plain) | C++ / g++ | compile → run → stdout capture |
+| `.rs` (roqoqo) | Rust / cargo | build → run → QASM2 → upgrade |
+| `.qasm` (QASM 2) | OpenQASM 2 | Qiskit round-trip upgrade |
+| `.qasm` (QASM 3) | OpenQASM 3 | direct — 0 hops |
 
-```python
-def processing(invocation_input: dict) -> QuantumCircuit: ...
-def post_processing(job_result: Result) -> dict: ...
-```
+**Key structural changes from Plan A:**
 
-The platform calls them, runs the circuit in between, and returns the output as JSON.
+| Area | Plan A | This branch |
+|---|---|---|
+| Prefect tasks | `setup → submit → poll → collect` | `setup → ingest → submit → poll → collect` |
+| `JobSubmit` fields | `handler_path` only | `handler_path` OR `ir_payload` (QASM3 string) |
+| Executor prepare | `_load_handler` + `circuit_preparation_fn` | `ir_payload` path: `qasm3.loads()` directly |
+| New subsystem | — | `src/ingestion/` — ConversionGraph + BFS + subprocess runner |
+| Error taxonomy | Planned, not built | 6 typed ingestion errors (`CompileError`, `IngestionTimeoutError`, …) |
+| Tests added | 0 | ~14 files (unit + integration) |
+
+Backward compatible — all existing `.py` handlers work unchanged. Full comparison: [`docs/comparison-PA-vs-PA2.md`](docs/comparison-PA-vs-PA2.md)
 
 ---
 
@@ -85,25 +88,51 @@ python run_demo.py
 Press `Ctrl+C` to stop everything.
 
 **Submit a test job from the dashboard:**
-- Handler path: `src/test/handler.py`
+- Handler path: `handlers/handler.py`
 - Payload: `{"qubit_number": 2, "qubit_name": "q", "classical_bit_number": 2, "classical_bit_name": "c"}`
 - Device: `aer_simulator` · Shots: `1024`
 
 Expected output: Bell state — roughly 50% `s_00`, 50% `s_11`.
 
-**Other test handlers in `src/test/`:**
+**Python handlers in `handlers/`:**
 
 | Handler | What it runs |
 |---|---|
-| `handler_suppress.py` | Surface code d=3 vs d=5 logical error rate vs physical error rate |
+| `handler.py` | Reference Bell circuit |
+| `handler_suppress.py` | Surface code d=3 vs d=5 logical error rate |
 | `handler_qec.py` | Steane [[7,1,3]] logical error rate under depolarising noise |
-| `handler_mirror.py` | Mirror randomized benchmarking with random Clifford circuits |
-| `handler_rb.py` | Standard randomized benchmarking — gate fidelity decay curve |
+| `handler_mirror.py` | Mirror randomized benchmarking |
+| `handler_rb.py` | Standard randomized benchmarking |
 | `handler_qv.py` | Quantum Volume measurement |
-| `handler_qaoa.py` | QAOA MaxCut — full variational loop in `processing()` |
+| `handler_qaoa.py` | QAOA MaxCut — full variational loop |
 | `handler_vqe.py` | VQE H₂ ground state energy |
 | `handler_tomo_state.py` | State tomography |
 | `handler_tomo_process.py` | Process tomography |
+| `qiskit_bell.py` | Bell circuit (Qiskit SDK style) |
+| `qiskit_ghz.py` | GHZ state |
+| `qiskit_grover.py` | Grover's algorithm |
+| `qiskit_qft.py` | Quantum Fourier Transform |
+
+**C++ handlers (compiled with `g++` or `nvq++`):**
+
+| Handler | What it runs |
+|---|---|
+| `cpp_bell.cpp` | Bell state — plain g++ |
+| `cpp_deutsch.cpp` | Deutsch-Jozsa algorithm — plain g++ |
+| `cpp_qpe.cpp` | Quantum Phase Estimation — plain g++ |
+| `cudaq_bell.cpp` | Bell state — CUDA-Q SDK |
+| `cudaq_ghz.cpp` | GHZ state — CUDA-Q SDK |
+| `cudaq_bv.cpp` | Bernstein-Vazirani — CUDA-Q SDK |
+| `cudaq_grover.cpp` | Grover's algorithm — CUDA-Q SDK |
+
+**QASM handlers:**
+
+| Handler | What it runs |
+|---|---|
+| `qasm3_teleportation.qasm` | Quantum teleportation — OpenQASM 3 |
+| `qasm3_phase_kickback.qasm` | Phase kickback — OpenQASM 3 |
+| `qasm2_bernstein_vazirani.qasm` | Bernstein-Vazirani — OpenQASM 2 |
+| `qasm2_swap_test.qasm` | SWAP test — OpenQASM 2 |
 
 Each handler file contains its own payload schema in the module docstring.
 
@@ -132,21 +161,13 @@ PrefectSlurmTest/
 ├── quapp_utils.py         Handler utility: counts_safe()
 ├── requirements.txt
 │
+├── handlers/              All handler files (Python, C++, QASM, Rust)
+│
 ├── src/
 │   ├── prefect_flow/      @flow + @task definitions, SlurmClient HTTP wrapper
 │   ├── mock_slurm/        FastAPI REST API, job scheduler, Aer executor
 │   ├── dashboard/         FastAPI UI, htmx partials, SSE log streaming
-│   └── test/
-│       ├── handler.py              Reference handler (2-qubit Bell circuit)
-│       ├── handler_suppress.py     Surface code logical error rate
-│       ├── handler_qec.py          Steane [[7,1,3]] logical error rate
-│       ├── handler_mirror.py       Mirror randomized benchmarking
-│       ├── handler_rb.py           Randomized benchmarking
-│       ├── handler_qv.py           Quantum Volume
-│       ├── handler_qaoa.py         QAOA MaxCut
-│       ├── handler_vqe.py          VQE H₂ ground state energy
-│       ├── handler_tomo_state.py   State tomography
-│       └── handler_tomo_process.py Process tomography
+│   └── ingestion/         Multi-language ingestion pipeline (detect → convert → QASM3)
 │
 ├── tests/                 unittest suite
 ├── jobs/                  Runtime artifact store — one dir per job
@@ -211,11 +232,7 @@ python -m unittest discover -s tests -p "test_*.py"
 |---|---|
 | [`docs/overview.md`](docs/overview.md) | Architecture, design decisions, full job lifecycle, migration path |
 | [`docs/quapp-official-pipeline.md`](docs/quapp-official-pipeline.md) | Handler contract — confirmed API surface, quirks, error behaviour |
-| [`docs/proposal.md`](docs/proposal.md) | Proposal to refactor the official Quapp handler processor pipeline |
-| [`docs/simp-proposal.md`](docs/simp-proposal.md) | Executive brief — non-technical summary of the improvement case |
-| [`docs/refactor-design.md`](docs/refactor-design.md) | Technical design for the handler processor refactor |
-| [`docs/report_market_20260401.md`](docs/report_market_20260401.md) | Market research + Quantum-Broker architecture redesign rationale |
-| [`docs/old-suggestions.md`](docs/old-suggestions.md) | Gaps and roadmap for a production-grade v2 (2026-03-27) |
+| [`docs/comparison-PA-vs-PA2.md`](docs/comparison-PA-vs-PA2.md) | Plan A vs Plan A-2 ingestion architecture tradeoffs |
 | [`docs/README.md`](docs/README.md) | Doc map — which document to read for what |
 
 ---
@@ -229,6 +246,6 @@ The system is structured so each concern is isolated:
 | Point at real Slurm REST API | `SLURM_URL` env var | 1 line |
 | Switch to `sbatch`/`squeue` CLI | `src/prefect_flow/slurm_client.py` | 1 file |
 | Move artifacts to shared NFS | `JOBS_DIR` in `src/mock_slurm/executor.py` | 1 constant |
-| Add QPU provider (IBM, Braket, IonQ) | New provider plugin (see `docs/old-suggestions.md`) | New file |
+| Add QPU provider (IBM, Braket, IonQ) | New provider plugin in `src/ingestion/` | New file |
 
 Flow logic, dashboard, and handler code transfer unchanged.
