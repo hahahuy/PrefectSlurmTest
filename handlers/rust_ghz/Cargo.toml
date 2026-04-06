@@ -1,0 +1,12 @@
+[package]
+name = "rust_ghz"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "rust_ghz"
+path = "src/main.rs"
+
+[dependencies]
+roqoqo = "1"
+roqoqo-qasm = "0.15"

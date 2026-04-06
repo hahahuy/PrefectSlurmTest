@@ -1,0 +1,106 @@
+[
+  {
+    "handler_path": "handlers/cpp_bell.cpp",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/cpp_deutsch.cpp",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/cpp_qpe.cpp",
+    "device": "aer_simulator",
+    "shots": 1024,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/qasm2_bernstein_vazirani.qasm",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/qasm2_swap_test.qasm",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/qasm3_phase_kickback.qasm",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/qasm3_teleportation.qasm",
+    "device": "aer_simulator",
+    "shots": 1024,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/qiskit_bell.py",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/qiskit_ghz.py",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/qiskit_grover.py",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/qiskit_qft.py",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/rust_bell/src/main.rs",
+    "cargo_toml": "handlers/rust_bell/Cargo.toml",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/rust_ghz/src/main.rs",
+    "cargo_toml": "handlers/rust_ghz/Cargo.toml",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/cudaq_bell.cpp",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/cudaq_ghz.cpp",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/cudaq_bv.cpp",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/cudaq_grover.cpp",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  }
+]

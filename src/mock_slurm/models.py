@@ -38,6 +38,7 @@ class JobSubmit(BaseModel):
     device: str = "aer_simulator"
     shots: int = 1024
     ir_payload: Optional[str] = None
+    cargo_toml: Optional[str] = None
 
     @model_validator(mode="after")
     def _require_handler_or_ir(self) -> "JobSubmit":
@@ -68,6 +69,7 @@ class JobRecord(BaseModel):
     )
     error: Optional[str] = None
     ir_payload: Optional[str] = None
+    cargo_toml: Optional[str] = None
 
 
 class JobSubmitResponse(BaseModel):

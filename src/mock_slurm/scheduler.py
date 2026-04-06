@@ -72,10 +72,11 @@ class Scheduler:
                 shots=req.shots,
                 submitted_at=datetime.now(timezone.utc),
                 ir_payload=req.ir_payload,
+                cargo_toml=req.cargo_toml,
             )
             self._jobs[job_id] = record
             self._cancel_flags[job_id] = cancel_flag
-        self._executor.submit(execute_job, record, cancel_flag)
+        self._executor.submit(execute_job, record, cancel_flag, self._jobs_dir)
         return job_id
 
     def get(self, job_id: int) -> Optional[JobRecord]:

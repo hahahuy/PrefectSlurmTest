@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 from pathlib import Path
@@ -46,8 +47,7 @@ async def upload_handler(file: UploadFile = File(...)):
 
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request, error: Optional[str] = None):
-    return templates.TemplateResponse("index.html", {
-        "request": request,
+    return templates.TemplateResponse(request, "index.html", {
         "error": error,
     })
 
@@ -64,8 +64,7 @@ async def submit_job(
 ):
     # Validate handler path
     if not Path(handler_path).is_file():
-        return templates.TemplateResponse("index.html", {
-            "request": request,
+        return templates.TemplateResponse(request, "index.html", {
             "error": f"Handler not found: {handler_path}",
         }, status_code=200)
 
@@ -75,8 +74,7 @@ async def submit_job(
         if not isinstance(payload_dict, dict):
             raise ValueError("Payload must be a JSON object")
     except (json.JSONDecodeError, ValueError) as exc:
-        return templates.TemplateResponse("index.html", {
-            "request": request,
+        return templates.TemplateResponse(request, "index.html", {
             "error": f"Invalid JSON payload: {exc}",
         }, status_code=200)
 
@@ -96,67 +94,12 @@ async def submit_job(
 
 # ── Batch submission ─────────────────────────────────────────────
 
-_BENCHMARK_PRESET = [
-    {
-        "handler_path": "src/test/handler_qaoa.py",
-        "device": "aer_simulator",
-        "shots": 1024,
-        "payload": {
-            "edges": [[0, 1], [1, 2], [2, 3], [3, 0]],
-            "n_nodes": 4, "p": 2, "optimizer": "COBYLA", "max_iter": 200,
-        },
-    },
-    {
-        "handler_path": "src/test/handler_vqe.py",
-        "device": "aer_simulator_statevector",
-        "shots": 1024,
-        "payload": {
-            "bond_length": 0.735, "optimizer": "COBYLA",
-            "max_iter": 100, "ansatz": "RealAmplitudes", "reps": 2,
-        },
-    },
-    {
-        "handler_path": "src/test/handler_rb.py",
-        "device": "aer_simulator_stabilizer",
-        "shots": 1024,
-        "payload": {
-            "qubit": 0, "lengths": [1, 10, 20, 50, 100, 200],
-            "n_seeds": 20, "interleaved_gate": None,
-        },
-    },
-    {
-        "handler_path": "src/test/handler_qv.py",
-        "device": "aer_simulator",
-        "shots": 1024,
-        "payload": {"n_qubits": 4, "n_trials": 100},
-    },
-    {
-        "handler_path": "src/test/handler_mirror.py",
-        "device": "aer_simulator_stabilizer",
-        "shots": 1024,
-        "payload": {
-            "n_qubits": 2, "depths": [2, 4, 8, 16, 32], "n_samples": 30,
-        },
-    },
-    {
-        "handler_path": "src/test/handler_tomo_state.py",
-        "device": "aer_simulator_density_matrix",
-        "shots": 2048,
-        "payload": {"n_qubits": 2, "state": "bell", "shots_per_basis": 2048},
-    },
-    {
-        "handler_path": "src/test/handler_tomo_process.py",
-        "device": "aer_simulator_density_matrix",
-        "shots": 4096,
-        "payload": {"n_qubits": 1, "gate": "H", "shots_per_basis": 4096},
-    },
-]
+_SAMPLE_JSON = Path("handlers/sample.json")
 
 
 @app.get("/jobs/batch-preset")
 def batch_preset() -> list:
-    """Return the benchmark suite preset as JSON."""
-    return _BENCHMARK_PRESET
+    return json.loads(_SAMPLE_JSON.read_text(encoding="utf-8"))
 
 
 @app.post("/jobs/batch-submit")
@@ -166,8 +109,7 @@ async def batch_submit_jobs(request: Request, jobs_json: str = Form(...)):
         if not isinstance(jobs, list):
             raise ValueError("Expected a JSON array")
     except (json.JSONDecodeError, ValueError) as exc:
-        return templates.TemplateResponse("index.html", {
-            "request": request,
+        return templates.TemplateResponse(request, "index.html", {
             "error": f"Batch JSON invalid: {exc}",
         }, status_code=200)
 
@@ -179,6 +121,7 @@ async def batch_submit_jobs(request: Request, jobs_json: str = Form(...)):
         payload = job.get("payload", {})
         device = job.get("device", "aer_simulator")
         shots = int(job.get("shots", 1024))
+        cargo_toml = job.get("cargo_toml") or None
 
         if not Path(handler_path).is_file():
             errors.append(f"job[{i}]: handler not found: {handler_path}")
@@ -194,13 +137,13 @@ async def batch_submit_jobs(request: Request, jobs_json: str = Form(...)):
                 "payload": payload,
                 "device": device,
                 "shots": shots,
+                "cargo_toml": cargo_toml,
             },
         )
         submitted += 1
 
     if errors:
-        return templates.TemplateResponse("index.html", {
-            "request": request,
+        return templates.TemplateResponse(request, "index.html", {
             "error": f"Submitted {submitted}/{len(jobs)} jobs. Errors: {'; '.join(errors)}",
         }, status_code=200)
 
@@ -230,6 +173,7 @@ async def job_detail(request: Request, job_id: int):
 
     output = None
     output_json = ""
+    steps_log = ""
     if job["state"] == "COMPLETED":
         try:
             async with httpx.AsyncClient() as client:
@@ -241,9 +185,19 @@ async def job_detail(request: Request, job_id: int):
                     output_json = json.dumps(output, indent=2)
         except Exception:
             pass
+        try:
+            async with httpx.AsyncClient() as client:
+                log_resp = await client.get(
+                    f"{SLURM_URL}/logs/{job_id}", timeout=5.0
+                )
+                if log_resp.status_code == 200:
+                    steps_log = log_resp.text
+        except Exception:
+            pass
 
     pipeline_svg = _build_pipeline_svg(job)
     handler_pipeline_html = _build_handler_pipeline_html(job)
+    ingest_pipeline_html = _build_ingest_pipeline_html(job)
 
     # Detect output shape so the template can render the right visualisation.
     # "histogram" → standard handler (has counts/probabilities)
@@ -258,14 +212,15 @@ async def job_detail(request: Request, job_id: int):
     else:
         output_type = "generic"
 
-    return templates.TemplateResponse("job_detail.html", {
-        "request": request,
+    return templates.TemplateResponse(request, "job_detail.html", {
         "job": job,
         "output": output,
         "output_json": output_json,
         "output_type": output_type,
         "pipeline_svg": pipeline_svg,
         "handler_pipeline_html": handler_pipeline_html,
+        "ingest_pipeline_html": ingest_pipeline_html,
+        "steps_log": steps_log,
     })
 
 
@@ -425,7 +380,40 @@ async def partial_handler_pipeline(job_id: int):
     return HTMLResponse(_build_handler_pipeline_html(job))
 
 
+@app.get("/partials/ingest-pipeline/{job_id}", response_class=HTMLResponse)
+async def partial_ingest_pipeline(job_id: int):
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(f"{SLURM_URL}/jobs/{job_id}", timeout=3.0)
+            if resp.status_code != 200:
+                return HTMLResponse("")
+            job = resp.json()
+    except Exception:
+        return HTMLResponse("")
+    return HTMLResponse(_build_ingest_pipeline_html(job))
+
+
 # ── Pipeline SVG builder ─────────────────────────────────────────
+
+def _detect_lang_sdk(handler_path: str, ir_payload: str | None) -> tuple[str, str]:
+    """Return (lang_label, sdk_label) derived from handler_path extension and content."""
+    if ir_payload and not handler_path:
+        return ("QASM3", "pre-ingested")
+    ext = Path(handler_path).suffix.lower()
+    if ext in (".cpp", ".cu"):
+        # Distinguish CUDA-Q from plain g++ C++
+        try:
+            text = Path(handler_path).read_text(encoding="utf-8", errors="ignore")
+            is_cudaq = "#include <cudaq" in text or '#include "cudaq' in text
+        except OSError:
+            is_cudaq = False
+        return ("CUDA-Q", "C++ / nvq++") if is_cudaq else ("C++", "g++")
+    return {
+        ".py":   ("Qiskit",  "Python"),
+        ".rs":   ("roqoqo",  "Rust"),
+        ".qasm": ("OpenQASM","QASM"),
+    }.get(ext, ("unknown", ext or "?"))
+
 
 def _build_pipeline_svg(job: dict) -> str:
     """Return an inline SVG string showing the pipeline state."""
@@ -507,7 +495,12 @@ def _build_pipeline_svg(job: dict) -> str:
     a_dur  = f'✓ {a_s["duration_s"]:.2f}s' if a_s.get("duration_s") else ("⚙" if a_state=="RUNNING" else "⏳")
     f_dur  = f'✓ {f_s["duration_s"]:.2f}s' if f_s.get("duration_s") else ("⚙" if f_state=="RUNNING" else "⏳")
 
-    svg = f'''<svg viewBox="0 0 960 190" style="width:100%" xmlns="http://www.w3.org/2000/svg">
+    lang_label, sdk_label = _detect_lang_sdk(
+        job.get("handler_path", ""), job.get("ir_payload")
+    )
+    ingest_sublabel = f"{lang_label}/{sdk_label}"
+
+    svg = f'''<svg viewBox="0 0 1060 190" style="width:100%" xmlns="http://www.w3.org/2000/svg">
 <defs>
   <marker id="ah-green" markerWidth="7" markerHeight="5" refX="6" refY="2.5" orient="auto"><polygon points="0 0,7 2.5,0 5" fill="#34d399"/></marker>
   <marker id="ah-blue"  markerWidth="7" markerHeight="5" refX="6" refY="2.5" orient="auto"><polygon points="0 0,7 2.5,0 5" fill="#60a5fa"/></marker>
@@ -517,51 +510,53 @@ def _build_pipeline_svg(job: dict) -> str:
   <filter id="s-glow"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
 </defs>
 <!-- Slurm box -->
-<rect x="208" y="34" width="390" height="82" rx="7" fill="rgba(0,0,0,0.18)"
+<rect x="316" y="34" width="390" height="82" rx="7" fill="rgba(0,0,0,0.18)"
       stroke="rgba(96,165,250,0.25)" stroke-width="1" stroke-dasharray="4 3"/>
-<text x="403" y="28" text-anchor="middle" fill="rgba(96,165,250,0.4)"
-      font-size="8.5" font-family="monospace">── Mock Slurm Job #{job["job_id"]} ──</text>
+<text x="511" y="28" text-anchor="middle" fill="rgba(96,165,250,0.4)"
+      font-size="8.5" font-family="monospace">── Mock Slurm Job / Handler Pipeline #{job["job_id"]} ──</text>
 {_node(8,   50, 78, 42, "setup_job",      setup_state[:8] if setup_state=="COMPLETED" else "⏳", setup_state)}
-{_node(116, 50, 78, 42, "submit_job",     f'#{job["job_id"]}' if submit_state=="COMPLETED" else "⏳", submit_state)}
-{_node(216, 50, 66, 42, "prepare",        p_dur, p_state)}
-{_node(291, 44, 74, 54, "execute",        e_dur, e_state)}
-{_node(374, 50, 66, 42, "analyse",        a_dur, a_state)}
-{_node(449, 50, 66, 42, "finalize",       f_dur, f_state)}
-{_node(616, 50, 80, 42, "poll_status",    "⏳" if poll_state!="COMPLETED" else "✓", poll_state)}
-{_node(710, 50, 90, 42, "collect_result", "⏳" if collect_state!="COMPLETED" else "✓", collect_state)}
+{_node(116, 50, 88, 42, "ingest_job",     ingest_sublabel, setup_state)}
+{_node(224, 50, 78, 42, "submit_job",     f'#{job["job_id"]}' if submit_state=="COMPLETED" else "⏳", submit_state)}
+{_node(324, 50, 66, 42, "prepare",        p_dur, p_state)}
+{_node(399, 44, 74, 54, "execute",        e_dur, e_state)}
+{_node(482, 50, 66, 42, "analyse",        a_dur, a_state)}
+{_node(557, 50, 66, 42, "finalize",       f_dur, f_state)}
+{_node(724, 50, 80, 42, "poll_status",    "⏳" if poll_state!="COMPLETED" else "✓", poll_state)}
+{_node(818, 50, 90, 42, "collect_result", "⏳" if collect_state!="COMPLETED" else "✓", collect_state)}
 <!-- Arrows -->
 {_arrow(86,  71, 113, 71, setup_state)}
-{_arrow(194, 71, 213, 71, submit_state)}
-{_arrow(282, 71, 288, 71, p_state)}
-{_arrow(365, 71, 371, 71, e_state, dashed=(e_state!="COMPLETED"))}
-{_arrow(440, 71, 446, 71, a_state)}
-{_arrow(515, 71, 613, 71, f_state)}
-{_arrow(696, 71, 707, 71, poll_state)}
+{_arrow(204, 71, 221, 71, setup_state)}
+{_arrow(302, 71, 321, 71, submit_state)}
+{_arrow(390, 71, 396, 71, p_state)}
+{_arrow(473, 71, 479, 71, e_state, dashed=(e_state!="COMPLETED"))}
+{_arrow(548, 71, 554, 71, a_state)}
+{_arrow(623, 71, 721, 71, f_state)}
+{_arrow(804, 71, 815, 71, poll_state)}
 <!-- Retry arcs -->
-<path d="M 194,58 Q 198,36 155,33 Q 112,36 116,58" fill="none" stroke="#9ca3af"
+<path d="M 302,58 Q 306,36 263,33 Q 220,36 224,58" fill="none" stroke="#9ca3af"
       stroke-width="1" stroke-dasharray="3 2" marker-end="url(#ah-gray)"/>
-<text x="155" y="27" text-anchor="middle" fill="rgba(156,163,175,0.5)"
+<text x="263" y="27" text-anchor="middle" fill="rgba(156,163,175,0.5)"
       font-size="7.5" font-family="monospace">retry ×3</text>
-<path d="M 696,58 Q 700,36 656,33 Q 612,36 616,58" fill="none" stroke="#9ca3af"
+<path d="M 804,58 Q 808,36 764,33 Q 720,36 724,58" fill="none" stroke="#9ca3af"
       stroke-width="1" stroke-dasharray="3 2" marker-end="url(#ah-gray)"/>
-<text x="656" y="27" text-anchor="middle" fill="rgba(156,163,175,0.5)"
+<text x="764" y="27" text-anchor="middle" fill="rgba(156,163,175,0.5)"
       font-size="7.5" font-family="monospace">retry ×5</text>
 <!-- Alt state nodes -->
-<rect x="248" y="148" width="80" height="28" rx="4" fill="rgba(156,163,175,0.07)"
+<rect x="356" y="148" width="80" height="28" rx="4" fill="rgba(156,163,175,0.07)"
       stroke="rgba(156,163,175,0.3)" stroke-width="1" stroke-dasharray="3 2"/>
-<text x="288" y="166" text-anchor="middle" fill="#9ca3af" font-size="9" font-family="monospace">CANCELLED</text>
-<rect x="396" y="148" width="80" height="28" rx="4" fill="rgba(248,113,113,0.07)"
+<text x="396" y="166" text-anchor="middle" fill="#9ca3af" font-size="9" font-family="monospace">CANCELLED</text>
+<rect x="504" y="148" width="80" height="28" rx="4" fill="rgba(248,113,113,0.07)"
       stroke="rgba(248,113,113,0.3)" stroke-width="1" stroke-dasharray="3 2"/>
-<text x="436" y="166" text-anchor="middle" fill="#f87171" font-size="9" font-family="monospace">FAILED</text>
-<rect x="626" y="148" width="80" height="28" rx="4" fill="rgba(251,146,60,0.07)"
+<text x="544" y="166" text-anchor="middle" fill="#f87171" font-size="9" font-family="monospace">FAILED</text>
+<rect x="734" y="148" width="80" height="28" rx="4" fill="rgba(251,146,60,0.07)"
       stroke="rgba(251,146,60,0.3)" stroke-width="1" stroke-dasharray="3 2"/>
-<text x="666" y="166" text-anchor="middle" fill="#fb923c" font-size="9" font-family="monospace">TIMEOUT</text>
+<text x="774" y="166" text-anchor="middle" fill="#fb923c" font-size="9" font-family="monospace">TIMEOUT</text>
 <!-- Alt path arrows -->
-<line x1="328" y1="97" x2="290" y2="146" stroke="#9ca3af" stroke-width="1"
+<line x1="436" y1="97" x2="398" y2="146" stroke="#9ca3af" stroke-width="1"
       stroke-dasharray="3 2" marker-end="url(#ah-gray)"/>
-<line x1="365" y1="97" x2="419" y2="146" stroke="#f87171" stroke-width="1"
+<line x1="473" y1="97" x2="527" y2="146" stroke="#f87171" stroke-width="1"
       stroke-dasharray="3 2" marker-end="url(#ah-red)"/>
-<line x1="656" y1="92" x2="656" y2="146" stroke="#fb923c" stroke-width="1"
+<line x1="764" y1="92" x2="764" y2="146" stroke="#fb923c" stroke-width="1"
       stroke-dasharray="3 2" marker-end="url(#ah-gray)"/>
 </svg>'''
     return svg
@@ -767,6 +762,261 @@ def _build_handler_pipeline_html(job: dict) -> str:
         f'</div>'
         f'</div>'
     )
+
+
+# ── Ingest Pipeline HTML builder ─────────────────────────────────
+
+def _build_ingest_pipeline_html(job: dict) -> str:
+    """Return an SVG node-graph showing the quantum program conversion graph.
+
+    Active path is highlighted; inactive implemented nodes are grayed; future
+    (unimplemented) SDKs use dashed-border circles on the right side.
+    """
+    handler_path = job.get("handler_path", "")
+    ir_payload   = job.get("ir_payload")
+    job_state    = job.get("state", "PENDING")
+    completed    = job_state in ("COMPLETED", "RUNNING", "FAILED", "CANCELLED", "TIMEOUT")
+
+    lang_label, _sdk_label = _detect_lang_sdk(handler_path, ir_payload)
+    source_file = Path(handler_path).name if handler_path else "—"
+
+    _exec_model_map = {
+        "CUDA-Q": "subprocess", "C++": "subprocess",
+        "roqoqo": "subprocess", "Rust": "subprocess",
+        "OpenQASM": "file", "QASM3": "pre-ingested",
+    }
+    exec_model = _exec_model_map.get(lang_label, "in-process")
+
+    # ── Node definitions ─────────────────────────────────────────────
+    # (id, label, sublabel, cx, cy, fill, stroke, text_color, future)
+    W, H = 620, 400
+    # Layout: sources fan from left, QASM2 as mid-hop, QASM3 centre-right, futures far right
+    NODES = [
+        # id          label       sub          cx    cy   fill      stroke    tc       future
+        ("qiskit",  "Qiskit",   "Python",     85,   55,  "#1e3a5f","#7dd3fc","#7dd3fc", False),
+        ("cudaq",   "CUDA-Q",   "nvq++",      85,  130,  "#1a2e1a","#86efac","#86efac", False),
+        ("cpp",     "C++",      "g++",        85,  205,  "#132218","#6ee7b7","#6ee7b7", False),
+        ("rust",    "Rust",     "cargo",      85,  280,  "#3b1020","#fda4af","#fda4af", False),
+        ("qasm2",   "QASM 2",   ".qasm",      85,  355,  "#292524","#a8a29e","#a8a29e", False),
+        ("qasm2hop","QASM 2",   "via Rust",  270,  320,  "#292524","#a8a29e","#a8a29e", False),
+        ("qasm3",   "QASM 3",   "canonical", 420,  200,  "#1c1917","#f59e0b","#fbbf24", False),
+        # future
+        ("cirq",    "Cirq",     "Python",    545,   60,  "#0f172a","#334155","#475569", True),
+        ("pennylane","PennyLane","Python",   545,  140,  "#0f172a","#334155","#475569", True),
+        ("qsharp",  "Q#",       "Microsoft", 545,  220,  "#0f172a","#334155","#475569", True),
+        ("braket",  "Braket",   "AWS",       545,  300,  "#0f172a","#334155","#475569", True),
+    ]
+
+    # Active path edges per lang
+    _ACTIVE_EDGES: dict[str, list[tuple[str, str, str]]] = {
+        "Qiskit":   [("qiskit",  "qasm3",   "qasm3.dumps()")],
+        "CUDA-Q":   [("cudaq",   "qasm3",   "stdout")],
+        "C++":      [("cpp",     "qasm3",   "stdout")],
+        "roqoqo":   [("rust",    "qasm2hop","stdout"), ("qasm2hop","qasm3","upgrade")],
+        "Rust":     [("rust",    "qasm2hop","stdout"), ("qasm2hop","qasm3","upgrade")],
+        "OpenQASM": [("qasm2",   "qasm3",   "upgrade")],
+        "QASM3":    [],
+    }
+    # All implemented edges (gray when inactive)
+    ALL_IMPL_EDGES = [
+        ("qiskit",  "qasm3",   "qasm3.dumps()"),
+        ("cudaq",   "qasm3",   "stdout"),
+        ("cpp",     "qasm3",   "stdout"),
+        ("rust",    "qasm2hop","stdout"),
+        ("qasm2hop","qasm3",   "upgrade"),
+        ("qasm2",   "qasm3",   "upgrade"),
+    ]
+    # Future edges
+    FUTURE_EDGES = [
+        ("cirq",     "qasm3", ""),
+        ("pennylane","qasm3", ""),
+        ("qsharp",   "qasm3", ""),
+        ("braket",   "qasm3", ""),
+    ]
+
+    active_edges = set(
+        (s, t) for s, t, _ in _ACTIVE_EDGES.get(lang_label, [])
+    )
+    active_nodes: set[str] = set()
+    for s, t, _ in _ACTIVE_EDGES.get(lang_label, []):
+        active_nodes.add(s)
+        active_nodes.add(t)
+    active_nodes.add("qasm3")
+
+    node_map = {n[0]: n for n in NODES}
+
+    R = 32  # node circle radius
+
+    def _edge_points(src_id: str, dst_id: str) -> tuple[float, float, float, float]:
+        sx, sy = node_map[src_id][3], node_map[src_id][4]
+        dx, dy = node_map[dst_id][3], node_map[dst_id][4]
+        angle = math.atan2(dy - sy, dx - sx)
+        x1 = sx + R * math.cos(angle)
+        y1 = sy + R * math.sin(angle)
+        x2 = dx - R * math.cos(angle)
+        y2 = dy - R * math.sin(angle)
+        return x1, y1, x2, y2
+
+    # ── Build SVG ────────────────────────────────────────────────────
+    svg_parts: list[str] = []
+    svg_parts.append(
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" '
+        f'style="width:100%;max-width:{W}px;background:#0a0f1a;border-radius:10px;">'
+    )
+
+    # Arrow marker defs
+    svg_parts.append('''<defs>
+  <marker id="arr-active" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+    <path d="M0,0 L0,6 L8,3 z" fill="#34d399"/>
+  </marker>
+  <marker id="arr-gray" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+    <path d="M0,0 L0,6 L8,3 z" fill="#334155"/>
+  </marker>
+  <marker id="arr-future" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+    <path d="M0,0 L0,6 L8,3 z" fill="#1e293b"/>
+  </marker>
+</defs>''')
+
+    # Title
+    svg_parts.append(
+        f'<text x="{W//2}" y="22" text-anchor="middle" '
+        f'font-family="monospace" font-size="11" fill="#475569" letter-spacing="1">'
+        f'Quapp Quantum Program Conversion Graph</text>'
+    )
+
+    # ── Inactive implemented edges ────────────────────────────────────
+    for src_id, dst_id, lbl in ALL_IMPL_EDGES:
+        if (src_id, dst_id) in active_edges:
+            continue
+        x1, y1, x2, y2 = _edge_points(src_id, dst_id)
+        svg_parts.append(
+            f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" '
+            f'stroke="#1e293b" stroke-width="1.5" marker-end="url(#arr-gray)" opacity="0.4"/>'
+        )
+
+    # ── Future edges ──────────────────────────────────────────────────
+    for src_id, dst_id, _ in FUTURE_EDGES:
+        x1, y1, x2, y2 = _edge_points(src_id, dst_id)
+        svg_parts.append(
+            f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" '
+            f'stroke="#1e293b" stroke-width="1" stroke-dasharray="4 3" '
+            f'marker-end="url(#arr-future)" opacity="0.35"/>'
+        )
+
+    # ── Active edges ──────────────────────────────────────────────────
+    for src_id, dst_id, lbl in _ACTIVE_EDGES.get(lang_label, []):
+        x1, y1, x2, y2 = _edge_points(src_id, dst_id)
+        edge_color = "#34d399" if completed else "#7dd3fc"
+        svg_parts.append(
+            f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" '
+            f'stroke="{edge_color}" stroke-width="2.5" marker-end="url(#arr-active)"/>'
+        )
+        # Edge label
+        if lbl:
+            mx = (x1 + x2) / 2
+            my = (y1 + y2) / 2 - 7
+            svg_parts.append(
+                f'<text x="{mx:.1f}" y="{my:.1f}" text-anchor="middle" '
+                f'font-family="monospace" font-size="8" fill="{edge_color}" opacity="0.85">'
+                f'{lbl}</text>'
+            )
+
+    # ── Nodes ─────────────────────────────────────────────────────────
+    for nid, label, sub, cx, cy, fill, stroke, tc, future in NODES:
+        is_active   = nid in active_nodes
+        is_qasm3    = (nid == "qasm3")
+        is_qasm2hop = (nid == "qasm2hop")
+
+        # Skip qasm2hop node when Rust path is not active (keep graph clean)
+        if is_qasm2hop and lang_label not in ("roqoqo", "Rust"):
+            continue
+
+        if future:
+            # Dashed circle, muted
+            svg_parts.append(
+                f'<circle cx="{cx}" cy="{cy}" r="{R}" fill="#0a0f1a" '
+                f'stroke="#334155" stroke-width="1.5" stroke-dasharray="5 3" opacity="0.55"/>'
+            )
+            tc_use = "#334155"
+        elif is_qasm3:
+            # Special target node — amber ring
+            ring_color = "#f59e0b" if is_active else "#44403c"
+            svg_parts.append(
+                f'<circle cx="{cx}" cy="{cy}" r="{R+4}" fill="none" '
+                f'stroke="{ring_color}" stroke-width="1.5" opacity="0.6"/>'
+            )
+            svg_parts.append(
+                f'<circle cx="{cx}" cy="{cy}" r="{R}" fill="{fill}" '
+                f'stroke="{stroke if is_active else "#44403c"}" stroke-width="2"/>'
+            )
+            tc_use = "#fbbf24" if is_active else "#57534e"
+        elif is_active:
+            svg_parts.append(
+                f'<circle cx="{cx}" cy="{cy}" r="{R}" fill="{fill}" '
+                f'stroke="{stroke}" stroke-width="2"/>'
+            )
+            tc_use = tc
+        else:
+            svg_parts.append(
+                f'<circle cx="{cx}" cy="{cy}" r="{R}" fill="#0d1520" '
+                f'stroke="#1e293b" stroke-width="1.5" opacity="0.5"/>'
+            )
+            tc_use = "#334155"
+
+        # Checkmark on active completed nodes
+        check = " ✓" if (is_active and completed and not future) else ""
+
+        svg_parts.append(
+            f'<text x="{cx}" y="{cy - 4}" text-anchor="middle" '
+            f'font-family="monospace" font-size="11" font-weight="bold" fill="{tc_use}">'
+            f'{label}{check}</text>'
+        )
+        svg_parts.append(
+            f'<text x="{cx}" y="{cy + 10}" text-anchor="middle" '
+            f'font-family="monospace" font-size="8.5" fill="{tc_use}" opacity="0.7">'
+            f'{sub}</text>'
+        )
+
+    # ── Legend ────────────────────────────────────────────────────────
+    lx, ly = 390, H - 68
+    svg_parts.append(
+        f'<rect x="{lx}" y="{ly}" width="150" height="60" rx="5" '
+        f'fill="#0d1520" stroke="#1e293b" stroke-width="1" opacity="0.9"/>'
+    )
+    legend_items = [
+        (lx+12, ly+14, "#1e3a5f", "#7dd3fc", False, "Implemented SDK"),
+        (lx+12, ly+30, "#0a0f1a", "#334155", True,  "Future SDK"),
+        (lx+12, ly+46, None,      "#34d399", False,  "Active path"),
+    ]
+    for ix, iy, bg, col, dashed, txt in legend_items:
+        if bg is not None:
+            dash = 'stroke-dasharray="3 2"' if dashed else ""
+            svg_parts.append(
+                f'<circle cx="{ix+6}" cy="{iy-3}" r="6" fill="{bg}" '
+                f'stroke="{col}" stroke-width="1.5" {dash}/>'
+            )
+        else:
+            svg_parts.append(
+                f'<line x1="{ix}" y1="{iy-3}" x2="{ix+14}" y2="{iy-3}" '
+                f'stroke="{col}" stroke-width="2"/>'
+            )
+        svg_parts.append(
+            f'<text x="{ix+16}" y="{iy}" font-family="monospace" '
+            f'font-size="8.5" fill="#64748b">{txt}</text>'
+        )
+
+    svg_parts.append('</svg>')
+
+    svg = "\n".join(svg_parts)
+
+    return f'''
+<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 0 8px">
+  <div style="font-size:0.68rem;color:#475569;text-transform:uppercase;
+              letter-spacing:0.08em">Source</div>
+  <div style="font-family:monospace;font-size:0.75rem;color:#a5b4fc">{source_file}</div>
+  <div style="margin-left:auto;font-size:0.68rem;color:#475569">{exec_model}</div>
+</div>
+{svg}'''
 
 
 # ── Helpers ──────────────────────────────────────────────────────

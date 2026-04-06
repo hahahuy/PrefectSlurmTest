@@ -13,6 +13,9 @@ _EXT_MAP: dict[str, str] = {
     ".qasm": "qasm_auto",
 }
 
+_SUPPORTED_EXTS = ".py  .cpp  .cu  .rs  .qasm"
+_SUPPORTED_SDKS = "Qiskit · CUDA-Q · roqoqo · OpenQASM 2/3"
+
 _QASM_VERSION_RE = re.compile(r"OPENQASM\s+(\d+)", re.IGNORECASE)
 
 _IMPORT_SIGNATURES: list[tuple[str, str]] = [
@@ -55,7 +58,8 @@ def _detect_qasm_version(source_path: Path) -> str:
         major = int(m.group(1))
         return "qasm3" if major >= 3 else "qasm2"
     raise UnsupportedFormatError(
-        f"Cannot determine QASM version in '{source_path}': no OPENQASM header found"
+        f"Cannot determine QASM version in '{source_path}': no OPENQASM header found. "
+        f"Supported languages/SDKs: {_SUPPORTED_SDKS}"
     )
 
 
@@ -68,5 +72,8 @@ def _import_scan(source_path: Path) -> str:
         if re.search(pattern, text):
             return lang
     raise UnsupportedFormatError(
-        f"Unrecognised source language in '{source_path}'"
+        f"Unsupported language or SDK in '{source_path}' "
+        f"(extension: '{source_path.suffix or 'none'}'). "
+        f"Supported extensions: {_SUPPORTED_EXTS}. "
+        f"Supported SDKs: {_SUPPORTED_SDKS}"
     )

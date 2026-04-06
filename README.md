@@ -35,10 +35,24 @@ The platform calls them, runs the circuit in between, and returns the output as 
 
 The fastest way to run the demo — no Python or package installation needed.
 
-**Prerequisites:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) (includes docker compose)
+**Prerequisites:** [Docker](https://docs.docker.com/engine/install/) installed and running.
+
+**Build the image** (once, ~5–10 min — pulls CUDA-Q base + installs Qiskit):
 
 ```bash
-docker compose up
+docker build -t quapp-hpc .
+```
+
+**Run (localhost only):**
+
+```bash
+docker run --rm -p 127.0.0.1:8001:8001 -p 127.0.0.1:4200:4200 -p 127.0.0.1:8002:8002 quapp-hpc
+```
+
+**Run (share with teammates on the same Wi-Fi):**
+
+```bash
+docker run --rm -p 8001:8001 -p 4200:4200 -p 8002:8002 quapp-hpc
 ```
 
 | Service | URL |
@@ -47,9 +61,7 @@ docker compose up
 | Prefect UI | http://localhost:4200 |
 | Mock Slurm API | http://localhost:8001 |
 
-Press `Ctrl+C` to stop, then `docker compose down` to clean up.
-
-**First run** builds the image (~2-4 min due to Qiskit). Subsequent runs start in seconds.
+Press `Ctrl+C` to stop.
 
 **Using your own handler:** In the dashboard, use the "or upload .py:" button in the Submit Job panel to upload a handler file from your computer. The path field is filled automatically.
 

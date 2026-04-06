@@ -24,7 +24,7 @@ class TestModels(unittest.TestCase):
 
     def test_job_submit_defaults(self):
         req = JobSubmit(
-            handler_path="src/test/handler.py",
+            handler_path="handlers/handler.py",
             payload={"qubit_number": 2},
         )
         self.assertEqual(req.device, "aer_simulator")
@@ -38,7 +38,7 @@ class TestModels(unittest.TestCase):
     def test_job_record_has_three_steps(self):
         record = JobRecord(
             job_id=1000,
-            handler_path="src/test/handler.py",
+            handler_path="handlers/handler.py",
             payload={},
             device="aer_simulator",
             shots=10,

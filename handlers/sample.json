@@ -1,0 +1,180 @@
+[
+  {
+    "handler_path": "handlers/cpp_bell.cpp",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/cpp_deutsch.cpp",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/cpp_qpe.cpp",
+    "device": "aer_simulator",
+    "shots": 1024,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/qasm2_bernstein_vazirani.qasm",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/qasm2_swap_test.qasm",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/qasm3_phase_kickback.qasm",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/qasm3_teleportation.qasm",
+    "device": "aer_simulator",
+    "shots": 1024,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/qiskit_bell.py",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/qiskit_ghz.py",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/qiskit_grover.py",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/qiskit_qft.py",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/rust_bell/src/main.rs",
+    "cargo_toml": "handlers/rust_bell/Cargo.toml",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/rust_ghz/src/main.rs",
+    "cargo_toml": "handlers/rust_ghz/Cargo.toml",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/cudaq_bell.cpp",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/cudaq_ghz.cpp",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/cudaq_bv.cpp",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/cudaq_grover.cpp",
+    "device": "aer_simulator",
+    "shots": 512,
+    "payload": {}
+  },
+  {
+    "handler_path": "handlers/handler_qaoa.py",
+    "device": "aer_simulator",
+    "shots": 1024,
+    "payload": {
+      "edges": [[0, 1], [1, 2], [2, 3], [3, 0]],
+      "n_nodes": 4,
+      "p": 2,
+      "optimizer": "COBYLA",
+      "max_iter": 200
+    }
+  },
+  {
+    "handler_path": "handlers/handler_vqe.py",
+    "device": "aer_simulator_statevector",
+    "shots": 1024,
+    "payload": {
+      "bond_length": 0.735,
+      "optimizer": "COBYLA",
+      "max_iter": 100,
+      "ansatz": "RealAmplitudes",
+      "reps": 2
+    }
+  },
+  {
+    "handler_path": "handlers/handler_rb.py",
+    "device": "aer_simulator_stabilizer",
+    "shots": 1024,
+    "payload": {
+      "qubit": 0,
+      "lengths": [1, 10, 20, 50, 100, 200],
+      "n_seeds": 20,
+      "interleaved_gate": null
+    }
+  },
+  {
+    "handler_path": "handlers/handler_qv.py",
+    "device": "aer_simulator",
+    "shots": 1024,
+    "payload": {
+      "n_qubits": 4,
+      "n_trials": 100
+    }
+  },
+  {
+    "handler_path": "handlers/handler_mirror.py",
+    "device": "aer_simulator_stabilizer",
+    "shots": 1024,
+    "payload": {
+      "n_qubits": 2,
+      "depths": [2, 4, 8, 16, 32],
+      "n_samples": 30
+    }
+  },
+  {
+    "handler_path": "handlers/handler_tomo_state.py",
+    "device": "aer_simulator_density_matrix",
+    "shots": 2048,
+    "payload": {
+      "n_qubits": 2,
+      "state": "bell",
+      "shots_per_basis": 2048
+    }
+  },
+  {
+    "handler_path": "handlers/handler_tomo_process.py",
+    "device": "aer_simulator_density_matrix",
+    "shots": 4096,
+    "payload": {
+      "n_qubits": 1,
+      "gate": "H",
+      "shots_per_basis": 4096
+    }
+  }
+]

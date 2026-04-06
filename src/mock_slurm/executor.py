@@ -18,7 +18,7 @@ from .models import JobRecord, JobState, StepState
 
 JOBS_DIR = Path("jobs")
 
-_PROCESS_POOL = ProcessPoolExecutor(max_workers=(os.cpu_count() or 4))
+_PROCESS_POOL = ProcessPoolExecutor(max_workers=2)
 
 
 def _run_circuit(qpy_b64: str, shots: int, device: str) -> dict:
@@ -58,10 +58,10 @@ def _write_atomic(path: Path, text: str) -> None:
         raise
 
 
-def _log(job_id: int, step: str, message: str) -> None:
+def _log(job_dir: Path, step: str, message: str) -> None:
     ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
     line = f"[{ts}] [{step}] {message}\n"
-    log_path = JOBS_DIR / str(job_id) / "steps.log"
+    log_path = job_dir / "steps.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with open(log_path, "a", encoding="utf-8") as f:
         f.write(line)
@@ -109,11 +109,11 @@ def _load_handler(handler_path: str):
     return module, prep_fn, post_fn, contract
 
 
-def execute_job(record: JobRecord, cancel_flag: threading.Event) -> None:
+def execute_job(record: JobRecord, cancel_flag: threading.Event, jobs_dir: Path = JOBS_DIR) -> None:
     """Run prepare → execute → analyse → finalize in the calling thread."""
     from quapp_utils import set_payload, extract_analysis
 
-    job_dir = JOBS_DIR / str(record.job_id)
+    job_dir = jobs_dir / str(record.job_id)
     # Wipe stale artifacts from any previous run with the same ID
     if job_dir.exists():
         shutil.rmtree(job_dir)
@@ -137,26 +137,36 @@ def execute_job(record: JobRecord, cancel_flag: threading.Event) -> None:
 
     try:
         if record.ir_payload is not None:
-            _log(record.job_id, "prepare", "loading circuit from ir_payload (QASM3)")
+            _log(job_dir, "prepare", "loading circuit from ir_payload (QASM3)")
             from qiskit import qasm3  # type: ignore
             qc = qasm3.loads(record.ir_payload)
             handler_module = None
             contract = "ir"
-            _log(record.job_id, "prepare", f"circuit loaded: {qc.num_qubits} qubits")
+            _log(job_dir, "prepare", f"circuit loaded: {qc.num_qubits} qubits")
+        elif Path(record.handler_path).suffix.lower() != ".py":
+            _log(job_dir, "prepare", f"ingesting {record.handler_path}")
+            from src.ingestion.pipeline import ingest
+            cargo = Path(record.cargo_toml) if record.cargo_toml else None
+            spec = ingest(Path(record.handler_path), record.payload, record.shots, cargo)
+            from qiskit import qasm3  # type: ignore
+            qc = qasm3.loads(spec.qasm3_str)
+            handler_module = None
+            contract = "ir"
+            _log(job_dir, "prepare", f"circuit ingested: {qc.num_qubits} qubits")
         else:
-            _log(record.job_id, "prepare", f"loading handler: {record.handler_path}")
+            _log(job_dir, "prepare", f"loading handler: {record.handler_path}")
             handler_module, prep_fn, post_fn, contract = _load_handler(record.handler_path)
-            _log(record.job_id, "prepare", f"contract: {contract}")
+            _log(job_dir, "prepare", f"contract: {contract}")
 
             if contract == "main":
                 set_payload(record.payload)
-                _log(record.job_id, "prepare", "calling circuit_preparation_fn()")
+                _log(job_dir, "prepare", "calling circuit_preparation_fn()")
                 qc = prep_fn()
             else:
-                _log(record.job_id, "prepare", "calling processing()")
+                _log(job_dir, "prepare", "calling processing()")
                 qc = prep_fn(record.payload)
 
-        _log(record.job_id, "prepare",
+        _log(job_dir, "prepare",
              f"circuit: {qc.num_qubits} qubits, depth {qc.depth()}")
 
         from qiskit import qpy, qasm3  # type: ignore
@@ -173,17 +183,17 @@ def execute_job(record: JobRecord, cancel_flag: threading.Event) -> None:
             }),
         )
         _write_atomic(job_dir / "circuit.qasm", qasm3.dumps(qc))
-        _log(record.job_id, "prepare", "circuit.qasm written (OpenQASM 3)")
+        _log(job_dir, "prepare", "circuit.qasm written (OpenQASM 3)")
         step.state = StepState.COMPLETED
         step.finished_at = datetime.now(timezone.utc)
         step.duration_s = (step.finished_at - step.started_at).total_seconds()
-        _log(record.job_id, "prepare", f"done in {step.duration_s:.3f}s")
+        _log(job_dir, "prepare", f"done in {step.duration_s:.3f}s")
 
     except Exception as exc:
         step.state = StepState.FAILED
         step.finished_at = datetime.now(timezone.utc)
         step.error = str(exc)
-        _log(record.job_id, "prepare", f"FAILED: {exc}")
+        _log(job_dir, "prepare", f"FAILED: {exc}")
         record.state = JobState.FAILED
         record.error = str(exc)
         record.finished_at = datetime.now(timezone.utc)
@@ -201,28 +211,28 @@ def execute_job(record: JobRecord, cancel_flag: threading.Event) -> None:
     exec_elapsed_s = 0.0
 
     try:
-        _log(record.job_id, "execute",
+        _log(job_dir, "execute",
              f"running on {record.device}, {record.shots} shots")
 
         circuit_data = json.loads((job_dir / "circuit.json").read_text(encoding="utf-8"))
-        _log(record.job_id, "execute", "dispatching to process pool (Aer-safe)")
+        _log(job_dir, "execute", "dispatching to process pool (Aer-safe)")
         exec_start = time.perf_counter()
         future = _PROCESS_POOL.submit(
             _run_circuit, circuit_data["qpy_b64"], record.shots, record.device
         )
-        result_dict = future.result()
+        result_dict = future.result(timeout=120)
         exec_elapsed_s = time.perf_counter() - exec_start
         _write_atomic(job_dir / "result.json", json.dumps(result_dict))
         step.state = StepState.COMPLETED
         step.finished_at = datetime.now(timezone.utc)
         step.duration_s = (step.finished_at - step.started_at).total_seconds()
-        _log(record.job_id, "execute", f"done in {step.duration_s:.3f}s")
+        _log(job_dir, "execute", f"done in {step.duration_s:.3f}s")
 
     except Exception as exc:
         step.state = StepState.FAILED
         step.finished_at = datetime.now(timezone.utc)
         step.error = str(exc)
-        _log(record.job_id, "execute", f"FAILED: {exc}")
+        _log(job_dir, "execute", f"FAILED: {exc}")
         record.state = JobState.FAILED
         record.error = str(exc)
         record.finished_at = datetime.now(timezone.utc)
@@ -247,20 +257,20 @@ def execute_job(record: JobRecord, cancel_flag: threading.Event) -> None:
 
         analysis = extract_analysis(result_obj, exec_elapsed_s, record.shots)
         _write_atomic(job_dir / "analysis.json", json.dumps(analysis))
-        _log(record.job_id, "analyse",
+        _log(job_dir, "analyse",
              f"histogram keys: {len(analysis['histogram'])}, "
              f"execution_time_ms: {analysis['execution_time_ms']}, "
              f"shots: {analysis['shots']}")
         step.state = StepState.COMPLETED
         step.finished_at = datetime.now(timezone.utc)
         step.duration_s = (step.finished_at - step.started_at).total_seconds()
-        _log(record.job_id, "analyse", f"done in {step.duration_s:.3f}s")
+        _log(job_dir, "analyse", f"done in {step.duration_s:.3f}s")
 
     except Exception as exc:
         step.state = StepState.FAILED
         step.finished_at = datetime.now(timezone.utc)
         step.error = str(exc)
-        _log(record.job_id, "analyse", f"FAILED: {exc}")
+        _log(job_dir, "analyse", f"FAILED: {exc}")
         record.state = JobState.FAILED
         record.error = str(exc)
         record.finished_at = datetime.now(timezone.utc)
@@ -278,29 +288,33 @@ def execute_job(record: JobRecord, cancel_flag: threading.Event) -> None:
 
     try:
         if contract == "ir":
-            # No post-processing function for IR-submitted jobs
-            _log(record.job_id, "finalize", "ir contract: skipping post_processing_fn")
-            output = {}
+            _log(job_dir, "finalize", "ir contract: building output from result")
+            counts = result_obj.get_counts()
+            total = sum(counts.values())
+            output = {
+                "counts": counts,
+                "probabilities": {s: round(c / total, 4) for s, c in counts.items()},
+            }
         else:
             fn_name = "post_processing_fn" if contract == "main" else "post_processing"
-            _log(record.job_id, "finalize", f"calling {fn_name}()")
+            _log(job_dir, "finalize", f"calling {fn_name}()")
             output = post_fn(result_obj)
 
         _write_atomic(job_dir / "output.json", json.dumps(output))
         step.state = StepState.COMPLETED
         step.finished_at = datetime.now(timezone.utc)
         step.duration_s = (step.finished_at - step.started_at).total_seconds()
-        _log(record.job_id, "finalize", f"done in {step.duration_s:.3f}s")
+        _log(job_dir, "finalize", f"done in {step.duration_s:.3f}s")
 
         record.state = JobState.COMPLETED
         record.finished_at = datetime.now(timezone.utc)
-        _log(record.job_id, "finalize", "job COMPLETED")
+        _log(job_dir, "finalize", "job COMPLETED")
 
     except Exception as exc:
         step.state = StepState.FAILED
         step.finished_at = datetime.now(timezone.utc)
         step.error = str(exc)
-        _log(record.job_id, "finalize", f"FAILED: {exc}")
+        _log(job_dir, "finalize", f"FAILED: {exc}")
         record.state = JobState.FAILED
         record.error = str(exc)
         record.finished_at = datetime.now(timezone.utc)

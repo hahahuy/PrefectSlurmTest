@@ -25,7 +25,7 @@
           style="display:grid;grid-template-columns:100px 1fr;gap:8px 14px;align-items:start">
       <label style="opacity:0.6;padding-top:7px">Handler</label>
       <div>
-        <input id="handler_path" name="handler_path" value="src/test/handler.py">
+        <input id="handler_path" name="handler_path" value="handlers/handler.py">
         <div style="margin-top:6px;display:flex;align-items:center;gap:8px">
           <label style="opacity:0.45;font-size:11px;white-space:nowrap">or upload .py:</label>
           <input type="file" id="handler_upload" accept=".py"
@@ -62,7 +62,7 @@
     <span>Batch Submit</span>
     <div style="display:flex;gap:8px">
       <button id="btn-preset" class="btn" style="font-size:11px;padding:3px 10px;opacity:0.85">
-        ⚗ Load Benchmark Suite (7 handlers)
+        ⚗ Load Benchmark Suite (24 handlers)
       </button>
       <button id="btn-clear" class="btn" style="font-size:11px;padding:3px 10px;opacity:0.55">
         ✕ Clear
@@ -77,7 +77,7 @@
     <form method="post" action="/jobs/batch-submit">
       <textarea id="batch_jobs_json" name="jobs_json" rows="12"
                 style="font-family:monospace;font-size:11px;width:100%;box-sizing:border-box"
-                placeholder='[{"handler_path": "src/test/handler_qaoa.py", "payload": {...}, "device": "aer_simulator", "shots": 1024}]'></textarea>
+                placeholder='[{"handler_path": "handlers/handler_qaoa.py", "payload": {...}, "device": "aer_simulator", "shots": 1024}]'></textarea>
       <div style="display:flex;justify-content:flex-end;margin-top:8px">
         <span id="batch_job_count" style="font-size:11px;opacity:0.4;align-self:center;margin-right:12px"></span>
         <button type="submit" class="btn" style="white-space:nowrap">▶▶ Submit All</button>
@@ -155,7 +155,7 @@ document.getElementById('btn-preset').addEventListener('click', async function (
   } catch (e) {
     batchTA.value = '// Error loading preset: ' + e.message;
   } finally {
-    this.textContent = '⚗ Load Benchmark Suite (7 handlers)';
+    this.textContent = '⚗ Load Benchmark Suite (24 handlers)';
     this.disabled = false;
   }
 });

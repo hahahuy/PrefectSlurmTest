@@ -86,6 +86,7 @@ class TestSubmitJobIrForwarding(unittest.IsolatedAsyncioTestCase):
             device="aer_simulator",
             shots=128,
             ir_payload="OPENQASM 3.0;",
+            cargo_toml=None,
         )
 
     async def test_no_ir_payload_forwards_none(self):

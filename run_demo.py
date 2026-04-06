@@ -53,11 +53,11 @@ def preflight() -> None:
     print(f"  ✓ Ports {list(PORTS.values())} are free")
 
     # Handler file
-    if not Path("src/test/handler.py").is_file():
-        print("  [ERROR] src/test/handler.py not found.")
+    if not Path("handlers/handler.py").is_file():
+        print("  [ERROR] handlers/handler.py not found.")
         print("          Ensure you are running from the project root.")
         sys.exit(1)
-    print("  ✓ src/test/handler.py found")
+    print("  ✓ handlers/handler.py found")
 
     # Create jobs dir
     Path("jobs").mkdir(exist_ok=True)
@@ -76,11 +76,11 @@ def _stream(proc: subprocess.Popen, prefix: str) -> None:
 def spawn_processes() -> list[subprocess.Popen]:
     commands = [
         ("SLURM  ", [sys.executable, "-m", "uvicorn",
-                     "src.mock_slurm.server:app", "--port", "8001", "--log-level", "warning"]),
-        ("PREFECT", ["prefect", "server", "start", "--port", "4200"]),
+                     "src.mock_slurm.server:app", "--host", "0.0.0.0", "--port", "8001", "--log-level", "warning"]),
+        ("PREFECT", ["prefect", "server", "start", "--host", "0.0.0.0", "--port", "4200"]),
         ("WORKER ", [sys.executable, "-m", "src.prefect_flow.flow"]),
         ("DASH   ", [sys.executable, "-m", "uvicorn",
-                     "src.dashboard.server:app", "--port", "8002", "--log-level", "warning"]),
+                     "src.dashboard.server:app", "--host", "0.0.0.0", "--port", "8002", "--log-level", "warning"]),
     ]
     procs = []
     for prefix, cmd in commands:

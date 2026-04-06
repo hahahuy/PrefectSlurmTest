@@ -16,7 +16,7 @@ class TestScheduler(unittest.TestCase):
 
     def _valid_req(self, job_id_hint: int = 0) -> JobSubmit:
         return JobSubmit(
-            handler_path="src/test/handler.py",
+            handler_path="handlers/handler.py",
             payload={"qubit_number": 2, "qubit_name": "q",
                      "classical_bit_number": 2, "classical_bit_name": "c"},
             shots=10,

@@ -13,35 +13,60 @@ from .models import (
     SubprocessRuntimeError,
 )
 
-_CPP_COMPILE_TIMEOUT_S: int = 60
+_CPP_COMPILE_TIMEOUT_S: int = 120
 _CPP_RUN_TIMEOUT_S: int = 30
-_RUST_BUILD_TIMEOUT_S: int = 120
+_RUST_BUILD_TIMEOUT_S: int = 300
 _RUST_RUN_TIMEOUT_S: int = 30
 
 
-def compile_and_run_cpp(source: Path) -> str:
-    """Compile *source* with g++ and run the binary.  Returns stdout (QASM)."""
+def _is_cudaq(source: Path) -> bool:
+    """Return True if *source* includes the CUDA-Q header."""
+    try:
+        text = source.read_text(encoding="utf-8", errors="ignore")
+        return "#include <cudaq" in text or '#include "cudaq' in text
+    except OSError:
+        return False
+
+
+def _cpp_compiler(source: Path) -> tuple[str, list[str]]:
+    """Return (compiler_name, extra_flags) appropriate for *source*."""
+    if _is_cudaq(source):
+        nvqpp = shutil.which("nvq++")
+        if nvqpp is None:
+            raise CompileError(
+                "nvq++ not found on PATH — install CUDA-Q to compile CUDA-Q handlers"
+            )
+        return nvqpp, []
     gpp = shutil.which("g++")
     if gpp is None:
         raise CompileError("g++ not found on PATH")
+    return gpp, []
+
+
+def compile_and_run_cpp(source: Path) -> str:
+    """Compile *source* and run the binary. Returns stdout (QASM).
+
+    Uses nvq++ for CUDA-Q files (#include <cudaq.h>), g++ otherwise.
+    """
+    compiler, extra_flags = _cpp_compiler(source)
 
     with tempfile.TemporaryDirectory() as tmpdir:
         binary = Path(tmpdir) / "cudaq_prog"
         try:
             compile_result = subprocess.run(
-                [gpp, str(source), "-o", str(binary)],
+                [compiler, *extra_flags, str(source), "-o", str(binary)],
                 capture_output=True,
                 text=True,
                 timeout=_CPP_COMPILE_TIMEOUT_S,
             )
         except subprocess.TimeoutExpired as exc:
             raise IngestionTimeoutError(
-                f"g++ compilation timed out after {_CPP_COMPILE_TIMEOUT_S}s"
+                f"{compiler} compilation timed out after {_CPP_COMPILE_TIMEOUT_S}s"
             ) from exc
 
         if compile_result.returncode != 0:
             raise CompileError(
-                f"g++ returned {compile_result.returncode} for '{source}'",
+                f"{compiler} returned {compile_result.returncode} for '{source}'",
                 stderr=compile_result.stderr,
             )
 
@@ -77,6 +102,7 @@ def compile_and_run_rust(source: Path, cargo_toml: Path) -> str:
     if cargo is None:
         raise CompileError("cargo not found on PATH")
 
+    cargo_toml = cargo_toml.resolve()
     crate_dir = cargo_toml.parent
     try:
         build_result = subprocess.run(

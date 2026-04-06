@@ -20,6 +20,7 @@ def setup_job(
     device: str = "aer_simulator",
     shots: int = 1024,
     ir_payload: Optional[str] = None,
+    cargo_toml: Optional[str] = None,
 ) -> dict:
     """Validate inputs before submission.
 
@@ -40,6 +41,7 @@ def setup_job(
         "device": device,
         "shots": shots,
         "ir_payload": ir_payload,
+        "cargo_toml": cargo_toml,
     }
 
 
@@ -93,6 +95,7 @@ async def submit_job(
         device=job_def.get("device", "aer_simulator"),
         shots=job_def.get("shots", 1024),
         ir_payload=job_def.get("ir_payload"),
+        cargo_toml=job_def.get("cargo_toml"),
     )
 
 
@@ -107,7 +110,6 @@ async def poll_status(
     c = client or SlurmClient(SLURM_URL)
     terminal = {"COMPLETED", "FAILED", "CANCELLED", "TIMEOUT"}
     elapsed = 0.0
-    attempt = 0
 
     while elapsed < max_poll_seconds:
         status = await c.get_job_status(job_id)
@@ -120,10 +122,8 @@ async def poll_status(
             if state == "CANCELLED":
                 raise RuntimeError(f"Job {job_id} was CANCELLED")
             return state
-        sleep_time = min(poll_interval * (2 ** attempt), 60.0)
-        await asyncio.sleep(sleep_time)
-        elapsed += sleep_time
-        attempt += 1
+        await asyncio.sleep(poll_interval)
+        elapsed += poll_interval
 
     raise TimeoutError(
         f"Job {job_id} did not complete within {max_poll_seconds}s"

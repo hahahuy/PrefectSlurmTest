@@ -13,7 +13,7 @@ from src.mock_slurm.models import JobRecord, JobState, StepState
 def _make_record(job_id: int = 9001) -> JobRecord:
     return JobRecord(
         job_id=job_id,
-        handler_path="src/test/handler.py",
+        handler_path="handlers/handler.py",
         payload={"qubit_number": 2, "qubit_name": "q",
                  "classical_bit_number": 2, "classical_bit_name": "c"},
         device="aer_simulator",
@@ -25,15 +25,9 @@ def _make_record(job_id: int = 9001) -> JobRecord:
 class TestExecutor(unittest.TestCase):
 
     def setUp(self):
-        # Redirect jobs dir to a temp location for tests
-        import src.mock_slurm.executor as ex
-        self._orig_jobs_dir = ex.JOBS_DIR
-        ex.JOBS_DIR = Path("jobs_test")
-        self.jobs_dir = ex.JOBS_DIR
+        self.jobs_dir = Path("jobs_test")
 
     def tearDown(self):
-        import src.mock_slurm.executor as ex
-        ex.JOBS_DIR = self._orig_jobs_dir
         import shutil
         if self.jobs_dir.exists():
             shutil.rmtree(self.jobs_dir)
@@ -42,7 +36,7 @@ class TestExecutor(unittest.TestCase):
         from src.mock_slurm.executor import execute_job
         record = _make_record()
         cancel_flag = threading.Event()
-        execute_job(record, cancel_flag)
+        execute_job(record, cancel_flag, self.jobs_dir)
         self.assertEqual(record.state, JobState.COMPLETED)
         for step in record.steps:
             self.assertEqual(step.state, StepState.COMPLETED)
@@ -52,7 +46,7 @@ class TestExecutor(unittest.TestCase):
         from src.mock_slurm.executor import execute_job
         record = _make_record(9002)
         cancel_flag = threading.Event()
-        execute_job(record, cancel_flag)
+        execute_job(record, cancel_flag, self.jobs_dir)
         job_dir = self.jobs_dir / str(record.job_id)
         self.assertTrue((job_dir / "circuit.json").exists())
         self.assertTrue((job_dir / "result.json").exists())
@@ -63,7 +57,7 @@ class TestExecutor(unittest.TestCase):
         from src.mock_slurm.executor import execute_job
         record = _make_record(9003)
         cancel_flag = threading.Event()
-        execute_job(record, cancel_flag)
+        execute_job(record, cancel_flag, self.jobs_dir)
         output = json.loads(
             (self.jobs_dir / str(record.job_id) / "output.json").read_text()
         )
@@ -75,7 +69,7 @@ class TestExecutor(unittest.TestCase):
         record = _make_record(9004)
         cancel_flag = threading.Event()
         cancel_flag.set()  # cancel immediately
-        execute_job(record, cancel_flag)
+        execute_job(record, cancel_flag, self.jobs_dir)
         self.assertEqual(record.state, JobState.CANCELLED)
 
     def test_bad_handler_path_fails_at_prepare(self):
@@ -83,7 +77,7 @@ class TestExecutor(unittest.TestCase):
         record = _make_record(9005)
         record.handler_path = "nonexistent/handler.py"
         cancel_flag = threading.Event()
-        execute_job(record, cancel_flag)
+        execute_job(record, cancel_flag, self.jobs_dir)
         self.assertEqual(record.state, JobState.FAILED)
         self.assertEqual(record.steps[0].state, StepState.FAILED)
         self.assertIsNotNone(record.error)
@@ -92,7 +86,7 @@ class TestExecutor(unittest.TestCase):
         from src.mock_slurm.executor import execute_job
         record = _make_record(9006)
         cancel_flag = threading.Event()
-        execute_job(record, cancel_flag)
+        execute_job(record, cancel_flag, self.jobs_dir)
         log = (self.jobs_dir / str(record.job_id) / "steps.log").read_text()
         self.assertIn("[prepare]", log)
         self.assertIn("[execute]", log)

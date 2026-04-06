@@ -16,15 +16,22 @@
   {% endif %}
 </div>
 
-<!-- Panel C: Pipeline SVG (live via SSE) -->
+<!-- Panel C: Pipeline Flow (live via SSE) -->
 <div class="card">
-  <div class="card-header" style="display:flex;justify-content:space-between">
-    <span>Pipeline Flow</span>
-    <span id="sse-indicator" style="font-size:10px;color:#60a5fa">● connecting…</span>
-  </div>
+  <div class="card-header">Pipeline Flow</div>
   <div class="card-body" style="overflow-x:auto">
     <div id="pipeline-diagram">
       {{ pipeline_svg | safe }}
+    </div>
+  </div>
+</div>
+
+<!-- Panel C1: Ingest Pipeline -->
+<div class="card">
+  <div class="card-header">Ingest Pipeline</div>
+  <div class="card-body">
+    <div id="ingest-pipeline">
+      {{ ingest_pipeline_html | safe }}
     </div>
   </div>
 </div>
@@ -53,12 +60,22 @@
   <div class="card">
     <div class="card-header" style="display:flex;justify-content:space-between">
       <span>Step Log</span>
-      <span style="font-size:10px;color:#60a5fa">● SSE</span>
+      <span id="sse-indicator" style="font-size:10px;color:#60a5fa">{% if job.state in ["RUNNING", "PENDING"] %}● connecting…{% else %}● done{% endif %}</span>
     </div>
     <div class="card-body" style="padding:0">
       <div id="log-panel"
            style="height:160px;overflow-y:auto;padding:10px 14px;font-family:monospace;
                   font-size:11px;line-height:1.9;color:#94a3b8;background:rgba(0,0,0,0.25)">
+        {% if steps_log %}
+          {% for line in steps_log.splitlines() %}
+            {% set colored = line
+              | replace("[prepare]", '<span style="color:#a78bfa">[prepare]</span>')
+              | replace("[execute]", '<span style="color:#60a5fa">[execute]</span>')
+              | replace("[analyse]", '<span style="color:#fbbf24">[analyse]</span>')
+              | replace("[finalize]", '<span style="color:#34d399">[finalize]</span>') %}
+            {{ colored | safe }}<br>
+          {% endfor %}
+        {% endif %}
       </div>
     </div>
   </div>
@@ -139,6 +156,9 @@ if (["PENDING", "RUNNING"].includes(jobState)) {
       fetch(`/partials/handler-pipeline/${jobId}`)
         .then(r => r.text())
         .then(html => document.getElementById("handler-pipeline").innerHTML = html);
+      fetch(`/partials/ingest-pipeline/${jobId}`)
+        .then(r => r.text())
+        .then(html => { const el = document.getElementById("ingest-pipeline"); if (el) el.innerHTML = html; });
       return;
     }
     const panel = document.getElementById("log-panel");

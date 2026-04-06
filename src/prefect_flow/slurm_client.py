@@ -16,6 +16,7 @@ class SlurmClient:
         device: str = "aer_simulator",
         shots: int = 1024,
         ir_payload: str | None = None,
+        cargo_toml: str | None = None,
     ) -> int:
         if payload is None:
             payload = {}
@@ -27,6 +28,8 @@ class SlurmClient:
         }
         if ir_payload is not None:
             body["ir_payload"] = ir_payload
+        if cargo_toml is not None:
+            body["cargo_toml"] = cargo_toml
         async with httpx.AsyncClient() as client:
             resp = await client.post(
                 f"{self.base_url}/jobs",

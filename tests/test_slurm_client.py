@@ -18,7 +18,7 @@ class TestSlurmClient(unittest.TestCase):
                 from src.prefect_flow.slurm_client import SlurmClient
                 client = SlurmClient("http://localhost:8001")
                 job_id = await client.submit_job(
-                    handler_path="src/test/handler.py",
+                    handler_path="handlers/handler.py",
                     payload={"qubit_number": 2},
                     device="aer_simulator",
                     shots=10,

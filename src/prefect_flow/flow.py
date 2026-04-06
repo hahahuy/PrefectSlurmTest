@@ -19,6 +19,7 @@ async def quantum_hpc_job(
     payload: dict,
     device: str = "aer_simulator",
     shots: int = 1024,
+    cargo_toml: str | None = None,
 ) -> dict:
     """
     Full Quapp HPC pipeline:
@@ -31,6 +32,7 @@ async def quantum_hpc_job(
         payload=payload,
         device=device,
         shots=shots,
+        cargo_toml=cargo_toml,
     )
 
     job_id = await submit_job(job_def=job_def)

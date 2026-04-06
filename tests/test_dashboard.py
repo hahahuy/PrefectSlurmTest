@@ -78,7 +78,7 @@ class TestDashboardServer(unittest.TestCase):
         resp = self.client.post(
             "/jobs/submit",
             data={
-                "handler_path": "src/test/handler.py",
+                "handler_path": "handlers/handler.py",
                 "payload": '{"qubit_number": 2, "qubit_name": "q", '
                            '"classical_bit_number": 2, "classical_bit_name": "c"}',
                 "device": "aer_simulator",
@@ -107,7 +107,7 @@ class TestDashboardServer(unittest.TestCase):
         resp = self.client.post(
             "/jobs/submit",
             data={
-                "handler_path": "src/test/handler.py",
+                "handler_path": "handlers/handler.py",
                 "payload": "not valid json",
                 "device": "aer_simulator",
                 "shots": "10",

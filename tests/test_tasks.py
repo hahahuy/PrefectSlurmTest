@@ -13,10 +13,10 @@ class TestPrefectTasks(unittest.TestCase):
     def test_setup_job_passes_valid_inputs(self):
         from src.prefect_flow.tasks import setup_job
         result = setup_job.fn(
-            handler_path="src/test/handler.py",
+            handler_path="handlers/handler.py",
             payload={"qubit_number": 2},
         )
-        self.assertEqual(result["handler_path"], "src/test/handler.py")
+        self.assertEqual(result["handler_path"], "handlers/handler.py")
         self.assertEqual(result["payload"], {"qubit_number": 2})
 
     def test_setup_job_raises_if_handler_missing(self):
@@ -31,7 +31,7 @@ class TestPrefectTasks(unittest.TestCase):
         from src.prefect_flow.tasks import setup_job
         with self.assertRaises(TypeError):
             setup_job.fn(
-                handler_path="src/test/handler.py",
+                handler_path="handlers/handler.py",
                 payload="not a dict",
             )
 
@@ -43,7 +43,7 @@ class TestPrefectTasks(unittest.TestCase):
 
         result = self._run(submit_job.fn(
             job_def={
-                "handler_path": "src/test/handler.py",
+                "handler_path": "handlers/handler.py",
                 "payload": {"qubit_number": 2},
                 "device": "aer_simulator",
                 "shots": 10,
