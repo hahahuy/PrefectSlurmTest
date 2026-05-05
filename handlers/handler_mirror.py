@@ -1,5 +1,6 @@
 from qiskit import QuantumCircuit, transpile
 from qiskit.quantum_info import random_clifford
+from qiskit.synthesis import synth_clifford_full
 from qiskit_aer import AerSimulator
 import numpy as np
 from scipy.optimize import curve_fit
@@ -36,15 +37,15 @@ def processing(invocation_input):
             forward_cliffords = []
             for layer in range(half):
                 cliff = random_clifford(n_qubits, seed=sample * 1000 + layer)
-                qc.compose(cliff.to_circuit(), inplace=True)
+                qc.compose(synth_clifford_full(cliff), inplace=True)
                 forward_cliffords.append(cliff)
 
             for cliff in reversed(forward_cliffords):
-                qc.compose(cliff.adjoint().to_circuit(), inplace=True)
+                qc.compose(synth_clifford_full(cliff.adjoint()), inplace=True)
 
             qc.measure(range(n_qubits), range(n_qubits))
 
-            compiled = transpile(qc, backend)
+            compiled = transpile(qc, backend, optimization_level=0)
             job = backend.run(compiled, shots=shots)
             result = job.result()
             counts = result.get_counts()

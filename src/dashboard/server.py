@@ -98,7 +98,7 @@ async def submit_job(
 
 _BENCHMARK_PRESET = [
     {
-        "handler_path": "src/test/handler_qaoa.py",
+        "handler_path": "handlers/handler_qaoa.py",
         "device": "aer_simulator",
         "shots": 1024,
         "payload": {
@@ -107,7 +107,7 @@ _BENCHMARK_PRESET = [
         },
     },
     {
-        "handler_path": "src/test/handler_vqe.py",
+        "handler_path": "handlers/handler_vqe.py",
         "device": "aer_simulator_statevector",
         "shots": 1024,
         "payload": {
@@ -116,7 +116,7 @@ _BENCHMARK_PRESET = [
         },
     },
     {
-        "handler_path": "src/test/handler_rb.py",
+        "handler_path": "handlers/handler_rb.py",
         "device": "aer_simulator_stabilizer",
         "shots": 1024,
         "payload": {
@@ -125,13 +125,13 @@ _BENCHMARK_PRESET = [
         },
     },
     {
-        "handler_path": "src/test/handler_qv.py",
+        "handler_path": "handlers/handler_qv.py",
         "device": "aer_simulator",
         "shots": 1024,
         "payload": {"n_qubits": 4, "n_trials": 100},
     },
     {
-        "handler_path": "src/test/handler_mirror.py",
+        "handler_path": "handlers/handler_mirror.py",
         "device": "aer_simulator_stabilizer",
         "shots": 1024,
         "payload": {
@@ -139,13 +139,13 @@ _BENCHMARK_PRESET = [
         },
     },
     {
-        "handler_path": "src/test/handler_tomo_state.py",
+        "handler_path": "handlers/handler_tomo_state.py",
         "device": "aer_simulator_density_matrix",
         "shots": 2048,
         "payload": {"n_qubits": 2, "state": "bell", "shots_per_basis": 2048},
     },
     {
-        "handler_path": "src/test/handler_tomo_process.py",
+        "handler_path": "handlers/handler_tomo_process.py",
         "device": "aer_simulator_density_matrix",
         "shots": 4096,
         "payload": {"n_qubits": 1, "gate": "H", "shots_per_basis": 4096},

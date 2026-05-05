@@ -35,7 +35,7 @@ from quapp_local import run_pipeline
 HANDLERS = [
     {
         "name": "handler_qaoa",
-        "path": "src/test/handler_qaoa.py",
+        "path": "handlers/handler_qaoa.py",
         "device": "aer_simulator",
         "backend": lambda: AerSimulator(),
         "shots": 512,
@@ -49,7 +49,7 @@ HANDLERS = [
     },
     {
         "name": "handler_vqe",
-        "path": "src/test/handler_vqe.py",
+        "path": "handlers/handler_vqe.py",
         "device": "aer_simulator_statevector",
         "backend": lambda: AerSimulator(method="statevector"),
         "shots": 512,
@@ -63,7 +63,7 @@ HANDLERS = [
     },
     {
         "name": "handler_rb",
-        "path": "src/test/handler_rb.py",
+        "path": "handlers/handler_rb.py",
         "device": "aer_simulator_stabilizer",
         "backend": lambda: AerSimulator(method="stabilizer"),
         "shots": 256,
@@ -76,7 +76,7 @@ HANDLERS = [
     },
     {
         "name": "handler_qv",
-        "path": "src/test/handler_qv.py",
+        "path": "handlers/handler_qv.py",
         "device": "aer_simulator",
         "backend": lambda: AerSimulator(),
         "shots": 256,
@@ -87,7 +87,7 @@ HANDLERS = [
     },
     {
         "name": "handler_mirror",
-        "path": "src/test/handler_mirror.py",
+        "path": "handlers/handler_mirror.py",
         "device": "aer_simulator_stabilizer",
         "backend": lambda: AerSimulator(method="stabilizer"),
         "shots": 256,
@@ -99,7 +99,7 @@ HANDLERS = [
     },
     {
         "name": "handler_tomo_state",
-        "path": "src/test/handler_tomo_state.py",
+        "path": "handlers/handler_tomo_state.py",
         "device": "aer_simulator",
         "backend": lambda: AerSimulator(),
         "shots": 512,
@@ -111,7 +111,7 @@ HANDLERS = [
     },
     {
         "name": "handler_tomo_process",
-        "path": "src/test/handler_tomo_process.py",
+        "path": "handlers/handler_tomo_process.py",
         "device": "aer_simulator",
         "backend": lambda: AerSimulator(),
         "shots": 512,

@@ -1,6 +1,6 @@
 [
   {
-    "handler_path": "src/test/handler_qaoa.py",
+    "handler_path": "handlers/handler_qaoa.py",
     "device": "aer_simulator",
     "shots": 1024,
     "payload": {
@@ -12,7 +12,7 @@
     }
   },
   {
-    "handler_path": "src/test/handler_vqe.py",
+    "handler_path": "handlers/handler_vqe.py",
     "device": "aer_simulator_statevector",
     "shots": 1024,
     "payload": {
@@ -24,7 +24,7 @@
     }
   },
   {
-    "handler_path": "src/test/handler_rb.py",
+    "handler_path": "handlers/handler_rb.py",
     "device": "aer_simulator_stabilizer",
     "shots": 1024,
     "payload": {
@@ -35,7 +35,7 @@
     }
   },
   {
-    "handler_path": "src/test/handler_qv.py",
+    "handler_path": "handlers/handler_qv.py",
     "device": "aer_simulator",
     "shots": 1024,
     "payload": {
@@ -44,7 +44,7 @@
     }
   },
   {
-    "handler_path": "src/test/handler_mirror.py",
+    "handler_path": "handlers/handler_mirror.py",
     "device": "aer_simulator_stabilizer",
     "shots": 1024,
     "payload": {
@@ -54,7 +54,7 @@
     }
   },
   {
-    "handler_path": "src/test/handler_tomo_state.py",
+    "handler_path": "handlers/handler_tomo_state.py",
     "device": "aer_simulator_density_matrix",
     "shots": 2048,
     "payload": {
@@ -64,7 +64,7 @@
     }
   },
   {
-    "handler_path": "src/test/handler_tomo_process.py",
+    "handler_path": "handlers/handler_tomo_process.py",
     "device": "aer_simulator_density_matrix",
     "shots": 4096,
     "payload": {

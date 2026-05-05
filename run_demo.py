@@ -3,6 +3,7 @@
 run_demo.py — Quapp HPC Demo Launcher
 Preflight → spawn 4 processes → health-check loop → ready banner → Ctrl+C shutdown.
 """
+
 from __future__ import annotations
 
 import os
@@ -16,23 +17,31 @@ from pathlib import Path
 
 PORTS = {"SLURM": 8001, "PREFECT": 4200, "DASH": 8002}
 COLORS = {
-    "SLURM  ": "\033[94m",   # blue
-    "PREFECT": "\033[92m",   # green
-    "WORKER ": "\033[92m",   # green
-    "DASH   ": "\033[95m",   # magenta
+    "SLURM  ": "\033[94m",  # blue
+    "PREFECT": "\033[92m",  # green
+    "WORKER ": "\033[92m",  # green
+    "DASH   ": "\033[95m",  # magenta
 }
 RESET = "\033[0m"
 
 
 # ── Preflight ────────────────────────────────────────────────────
 
+
 def preflight() -> None:
     print("\n⚛  Quapp HPC Demo — Preflight checks\n")
 
     # Required packages
     missing = []
-    for pkg in ["prefect", "fastapi", "uvicorn", "httpx",
-                "jinja2", "qiskit", "qiskit_aer"]:
+    for pkg in [
+        "prefect",
+        "fastapi",
+        "uvicorn",
+        "httpx",
+        "jinja2",
+        "qiskit",
+        "qiskit_aer",
+    ]:
         try:
             __import__(pkg)
         except ImportError:
@@ -53,11 +62,11 @@ def preflight() -> None:
     print(f"  ✓ Ports {list(PORTS.values())} are free")
 
     # Handler file
-    if not Path("src/test/handler.py").is_file():
-        print("  [ERROR] src/test/handler.py not found.")
+    if not Path("handlers/handler.py").is_file():
+        print("  [ERROR] handlers/handler.py not found.")
         print("          Ensure you are running from the project root.")
         sys.exit(1)
-    print("  ✓ src/test/handler.py found")
+    print("  ✓ handlers/handler.py found")
 
     # Create jobs dir
     Path("jobs").mkdir(exist_ok=True)
@@ -65,6 +74,7 @@ def preflight() -> None:
 
 
 # ── Process management ───────────────────────────────────────────
+
 
 def _stream(proc: subprocess.Popen, prefix: str) -> None:
     color = COLORS.get(prefix, "")
@@ -75,12 +85,34 @@ def _stream(proc: subprocess.Popen, prefix: str) -> None:
 
 def spawn_processes() -> list[subprocess.Popen]:
     commands = [
-        ("SLURM  ", [sys.executable, "-m", "uvicorn",
-                     "src.mock_slurm.server:app", "--port", "8001", "--log-level", "warning"]),
+        (
+            "SLURM  ",
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "src.mock_slurm.server:app",
+                "--port",
+                "8001",
+                "--log-level",
+                "warning",
+            ],
+        ),
         ("PREFECT", ["prefect", "server", "start", "--port", "4200"]),
         ("WORKER ", [sys.executable, "-m", "src.prefect_flow.flow"]),
-        ("DASH   ", [sys.executable, "-m", "uvicorn",
-                     "src.dashboard.server:app", "--port", "8002", "--log-level", "warning"]),
+        (
+            "DASH   ",
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "src.dashboard.server:app",
+                "--port",
+                "8002",
+                "--log-level",
+                "warning",
+            ],
+        ),
     ]
     procs = []
     for prefix, cmd in commands:
@@ -98,14 +130,15 @@ def spawn_processes() -> list[subprocess.Popen]:
 
 # ── Health check ─────────────────────────────────────────────────
 
+
 def wait_for_health(timeout: int = 40) -> None:
-    import urllib.request
     import urllib.error
+    import urllib.request
 
     checks = {
         "Mock Slurm": "http://localhost:8001/health",
-        "Prefect":    "http://localhost:4200/api/health",
-        "Dashboard":  "http://localhost:8002/health",
+        "Prefect": "http://localhost:4200/api/health",
+        "Dashboard": "http://localhost:8002/health",
     }
     deadline = time.time() + timeout
     pending = dict(checks)
@@ -135,6 +168,7 @@ def wait_for_health(timeout: int = 40) -> None:
 
 # ── Ready banner ─────────────────────────────────────────────────
 
+
 def print_banner() -> None:
     print("\n" + "=" * 56)
     print("  ✓  Quapp HPC Demo is running!")
@@ -147,6 +181,7 @@ def print_banner() -> None:
 
 
 # ── Shutdown ─────────────────────────────────────────────────────
+
 
 def shutdown(procs: list[subprocess.Popen]) -> None:
     print("\n\n  Shutting down…")
@@ -166,6 +201,7 @@ def shutdown(procs: list[subprocess.Popen]) -> None:
 
 
 # ── Main ─────────────────────────────────────────────────────────
+
 
 def main() -> None:
     preflight()
